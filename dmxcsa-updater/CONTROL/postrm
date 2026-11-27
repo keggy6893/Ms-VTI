@@ -1,7 +1,0 @@
-#!/bin/sh
-# Das dmxcsa-Modul bleibt installiert und laeuft weiter (entfernen: opkg remove kernel-module-dmxcsa).
-[ "$1" = remove ] && {
-  for n in dmxcsa-updater dmxcsa-meldung; do update-rc.d -f $n remove >/dev/null 2>&1; done
-  rm -f /etc/rc*.d/S99dmxcsa-updater /etc/rc*.d/S99dmxcsa-meldung /etc/dmxcsa-pruefen
-}
-exit 0

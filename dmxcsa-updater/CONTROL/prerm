@@ -1,4 +1,0 @@
-#!/bin/sh
-[ -n "$D" ] && exit 0
-[ "$1" = remove ] && /usr/bin/dmxcsa-update --remove-cron >/dev/null 2>&1
-exit 0

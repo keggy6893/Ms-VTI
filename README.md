@@ -19,17 +19,23 @@ Status und Protokoll: **Plugins → Ms**.
 - dmxcsa: Installation (openATV-Feed, sonst GitHub) und **Auto-Update** per Cron (nachts) und beim Boot;
   neues Modul wird beim nächsten Neustart aktiv, nachts im Standby automatisch
 
-## Nur dmxcsa aktuell halten: dmxcsa-Updater
-Für alle, die **nur** dmxcsa automatisch aktualisieren wollen. OSCam, Config und Cam werden nicht angefasst.
+## Nur dmxcsa aktuell halten: dmxcsa-Updater (ohne ipk)
+Für alle, die **nur** dmxcsa automatisch aktualisieren wollen. OSCam, Config und Cam werden nicht angefasst. Braucht nur `wget`.
 
+**Installieren / aktualisieren:**
 ```
-wget -O /tmp/dmxup.ipk https://github.com/keggy6893/Ms-VTI/raw/main/release/dmxcsa-updater_1.0.1_all.ipk && opkg update && opkg install /tmp/dmxup.ipk
+wget -qO- https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/dmxcsa-updater/install.sh | sh
 ```
-- prüft nachts (Cron) und beim Start, installiert neue dmxcsa-Versionen (openATV-Feed oder GitHub)
+**Entfernen** (das dmxcsa-Modul bleibt):
+```
+wget -qO- https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/dmxcsa-updater/install.sh | sh -s remove
+```
+- prüft **jede Stunde** und bei jedem Start, installiert neue dmxcsa-Versionen (openATV-Feed oder GitHub)
 - fehlt das Modul (z. B. nach Kernel-Update), wird es installiert
-- Neustart nachts nur im Standby ohne Aufnahme, sonst Hinweis am TV
-- ersetzt den dmxcsa-installer 1.0.11 (das Modul bleibt), nicht zusammen mit Ms (Ms enthält den Updater schon)
-- Protokoll: `/etc/dmxcsa-updater/update.log`
+- Box im Standby (ohne Aufnahme): Neustart automatisch · Box an: Fenster **„Jetzt neu starten? Ja / Nein“** (einmal pro Version)
+- alle Dateien werden per SHA256 geprüft, sonst wird nichts installiert
+- ersetzt `dmxcsa-installer` 1.0.11 bzw. die alte Updater-ipk (Modul bleibt); mit Ms nicht nötig (Ms enthält den Updater)
+- Status: `dmxcsa-update --status` · sofort prüfen: `dmxcsa-update --now` · Protokoll: `/etc/dmxcsa-updater/update.log`
 
 ## dmxcsa per Hand (in Ms und Updater enthalten)
 `dmxcsa` per SSH: Box wählen und installieren, `dmxcsa --remove` deinstalliert, zeigt die installierte Version, `.ipk` und `.deb`.
@@ -37,7 +43,7 @@ wget -O /tmp/dmxup.ipk https://github.com/keggy6893/Ms-VTI/raw/main/release/dmxc
 ## Ordner
 - `release/` – ipk, `oscam-arm`, `oscam-mips`, `SHA256SUMS`, `manifest.json`
 - `ms/` – Quellen der Ms-ipk
-- `dmxcsa-updater/` – Quellen des dmxcsa-Updaters
+- `dmxcsa-updater/` – dmxcsa-Updater: `install.sh`, Dateien, `SHA256SUMS`
 - `src/` – ältere Testversion „Ms VTI“ (nur VTI)
 
 ## Lizenz

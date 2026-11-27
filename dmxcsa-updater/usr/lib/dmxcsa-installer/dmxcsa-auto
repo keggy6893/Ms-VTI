@@ -55,7 +55,7 @@ detect_ext() {
 http_get() {
   local url=$1 dest=$2
   local code
-  if command -v curl >/dev/null 2>&1; then
+  if command -v curl >/dev/null 2>&1; then   # sonst wget (ohne curl)
      code=$(curl -kfsSL --retry 3 --retry-delay 1 -A dmxcsa -o "$dest" -w '%{http_code}' "$url") || true
   elif command -v wget >/dev/null 2>&1; then
      if wget -q -O "$dest" -U dmxcsa "$url"; then
@@ -170,7 +170,15 @@ refine_boxname() {
 
 detect_boxname() {
   local SESSIONID _boxname
-  command -v curl >/dev/null 2>&1 || return 1
+  if ! command -v curl >/dev/null 2>&1; then
+     # ohne curl: dieselbe Abfrage mit wget (OpenWebif braucht meist keine Session)
+     command -v wget >/dev/null 2>&1 || return 1
+     _boxname=$(wget -q -T 10 -O - "http://127.0.0.1/web/deviceinfo" 2>/dev/null | sed -n "s|.*<e2devicename>\(.*\)</e2devicename>.*|\1|p" | head -n 1)
+     _boxname=$(refine_boxname "$_boxname")
+     [[ -n $(normalize "$_boxname") ]] || return 1
+     printf '%s' "$_boxname"
+     return 0
+  fi
   # Dieselben Aufrufe wie in der erprobten Box-Erkennung. pipefail ist dort aus,
   # sonst bricht grep ohne Treffer die Erkennung beim Start ab.
   set +o pipefail

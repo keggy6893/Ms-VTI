@@ -1,11 +1,13 @@
 #!/bin/sh
-# dmxcsa-Updater: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
+# dmxcsa-Updater 1.0.2: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
+# Braucht nur wget (kein curl).
 #   --first       direkt nach der ipk-Installation (installiert ggf. + Neustart wie das Original)
 #   --install     nur installieren, kein Neustart
-#   --cron        naechtlicher Lauf: pruefen, aktualisieren, im Standby neu starten
+#   --cron        stuendlicher Lauf: pruefen, aktualisieren; Standby -> Neustart,
+#                 Box an -> Fenster "Jetzt neu starten? Ja/Nein" (einmal pro Version)
 #   --boot        nach dem Start: pruefen (Neustart ist ja gerade passiert)
 #   --now         sofort pruefen (Taste im Plugin), Meldung am TV
-#   --loop        ohne cron: alle 24 Stunden --cron
+#   --loop        ohne cron: jede Stunde --cron
 #   --setup-cron / --remove-cron
 #   --status      KEY=WERT fuer das Plugin
 PATH="$PATH:/sbin:/usr/sbin:/bin:/usr/bin"
@@ -20,6 +22,7 @@ mkdir -p /etc/dmxcsa-updater
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; echo "$*"; }
 [ -f /usr/lib/dmxcsa-installer/tv.sh ] && . /usr/lib/dmxcsa-installer/tv.sh
 command -v tv >/dev/null 2>&1 || tv() { return 1; }
+command -v wget >/dev/null 2>&1 || { echo "wget fehlt"; exit 1; }
 
 st_get() { sed -n "s/^$1=//p" "$ST" 2>/dev/null | tail -n 1; }
 st_set() {
@@ -29,7 +32,7 @@ norm() { echo "$1" | sed 's/^[vV]//; s/~/-/g; s/[: ]//g'; }
 aktiv_version() { head -n 1 /proc/dmxcsa 2>/dev/null | awk '{ print $2 }' | sed 's/:$//'; }
 aktiv() { grep -q 'enabled=1' /proc/dmxcsa 2>/dev/null; }
 neu_version() {
-  curl -s -m 25 -A dmxcsa-updater "$API" | tr ',' '\n' | grep '"tag_name"' | head -n 1 \
+  wget -q -T 25 -U dmxcsa-updater -O - "$API" 2>/dev/null | tr ',' '\n' | grep '"tag_name"' | head -n 1 \
     | sed 's/.*"tag_name"[^"]*"\([^"]*\)".*/\1/'
 }
 ist_atv() { grep -qiE 'openatv' /etc/issue /etc/image-version 2>/dev/null; }
@@ -106,12 +109,27 @@ pruefe() {
   installiere
 }
 
+status_json() { wget -q -T 10 -O - http://127.0.0.1/api/statusinfo 2>/dev/null; }
+
 standby_ohne_aufnahme() {
-  s=$(curl -s -m 10 http://127.0.0.1/api/statusinfo 2>/dev/null)
+  s=$(status_json)
   [ -n "$s" ] || return 1
   echo "$s" | grep -qiE '"inStandby"[^,}]*true' || return 1
   echo "$s" | grep -qiE '"isRecording"[^,}]*true' && return 1
   return 0
+}
+
+nimmt_auf() { status_json | grep -qiE '"isRecording"[^,}]*true'; }
+
+# Ja/Nein-Fenster am TV (OpenWebif). 0 = Ja gedrueckt
+frage() {
+  _sid
+  r=$(_webif "message?text=$(urlenc "$1")&type=0&timeout=60$sidarg")
+  case $r in *[Tt]rue*) ;; *) return 2 ;; esac
+  sleep 62
+  a=$(_webif "messageanswer?getanswer=now$sidarg")
+  echo "$a" | grep -qi 'yes' && return 0
+  return 1
 }
 
 crontab_datei() {
@@ -123,11 +141,10 @@ crontab_datei() {
 }
 
 setup_cron() {
-  f=$(crontab_datei) || { log "Kein cron auf diesem Image, der Updater prueft beim Boot und alle 24 Stunden"; st_set CRON loop; return 1; }
+  f=$(crontab_datei) || { log "Kein cron auf diesem Image, der Updater prueft beim Boot und jede Stunde"; st_set CRON loop; return 1; }
   min=$(awk 'BEGIN { srand(); print int(rand() * 60) }')
-  std=$(awk 'BEGIN { srand(); print 3 + int(rand() * 2) }')
   touch "$f"; grep -v '# dmxcsa-updater' "$f" > "$f.tmp"
-  echo "$min $std * * * /usr/bin/dmxcsa-update --cron >/dev/null 2>&1 # dmxcsa-updater" >> "$f.tmp"
+  echo "$min * * * * /usr/bin/dmxcsa-update --cron >/dev/null 2>&1 # dmxcsa-updater" >> "$f.tmp"
   mv -f "$f.tmp" "$f"; chmod 600 "$f"
   if ! pidof crond >/dev/null 2>&1; then
     if [ -x /etc/init.d/busybox-cron ]; then /etc/init.d/busybox-cron start >/dev/null 2>&1
@@ -136,8 +153,8 @@ setup_cron() {
   fi
   # Zeitplan in crontab ggf. neu einlesen
   command -v crontab >/dev/null 2>&1 && crontab -c "$(dirname "$f")" -l >/dev/null 2>&1
-  st_set CRON "$(printf '%02d:%02d' "$std" "$min")"
-  log "Cron eingerichtet: taeglich $(printf '%02d:%02d' "$std" "$min") ($f)"
+  st_set CRON "stündlich (Minute $min)"
+  log "Cron eingerichtet: stuendlich zur Minute $min ($f)"
 }
 
 remove_cron() {
@@ -163,12 +180,12 @@ ecw_hinweis() {
 case "$MODE" in
   --status)
     echo "AKTIV=$(aktiv && echo 1 || echo 0)"; echo "AKTIV_VERSION=$(aktiv_version)"
-    for k in SOURCE VERSION LATEST REBOOT CHECKED CRON INSTALLED; do echo "$k=$(st_get $k)"; done
+    for k in SOURCE VERSION LATEST REBOOT CHECKED CRON INSTALLED ANNOUNCED; do echo "$k=$(st_get $k)"; done
     exit 0 ;;
   --setup-cron) setup_cron; exit $? ;;
   --remove-cron) remove_cron; exit 0 ;;
   --loop)
-    while true; do sleep 86400; "$0" --cron; done ;;
+    while true; do sleep 3600; "$0" --cron; done ;;
 esac
 
 mkdir "$LOCK" 2>/dev/null || { echo "laeuft bereits"; exit 0; }
@@ -178,19 +195,19 @@ case "$MODE" in
   --first)
     if aktiv && modul_da; then
       pruefe; rc=$?
-      zeit=$(st_get CRON); [ "$zeit" = loop ] && zeit="alle 24 Stunden"
+      zeit=$(st_get CRON); [ "$zeit" = loop ] && zeit="jede Stunde"
       if [ "$rc" = 0 ]; then
         tv 1 "dmxcsa-Updater ist eingerichtet.
 
 Neues dmxcsa installiert, aktiv nach dem nächsten Neustart
-(nachts im Standby automatisch).$(ecw_hinweis)
+(im Standby automatisch).$(ecw_hinweis)
 
 Mit OK schließen." 0
       else
         tv 1 "dmxcsa-Updater ist eingerichtet.
 
 dmxcsa $(aktiv_version) läuft.
-Automatische Prüfung: täglich ${zeit:-nachts} und beim Start.$(ecw_hinweis)
+Automatische Prüfung: ${zeit:-stündlich} und beim Start.$(ecw_hinweis)
 
 Mit OK schließen." 0
       fi
@@ -244,13 +261,38 @@ Details: /etc/dmxcsa-updater/update.log" 15 ;;
   --cron)
     pruefe
     if [ "$(st_get REBOOT)" = 1 ]; then
+      ver=$(st_get VERSION); [ -n "$ver" ] || ver=$(st_get LATEST)
       if standby_ohne_aufnahme; then
         log "Box im Standby ohne Aufnahme: Neustart fuer dmxcsa-Update"
         st_set REBOOT 0; sync
         rmdir "$LOCK" 2>/dev/null
         neustart
+      elif [ "$(st_get ANNOUNCED)" != "${ver:-neu}" ]; then
+        st_set ANNOUNCED "${ver:-neu}"
+        if nimmt_auf; then
+          log "Update installiert, Aufnahme laeuft: nur Hinweis"
+          tv 1 "dmxcsa-Updater: Neues dmxcsa ${ver} installiert.
+Es wird aktiv, sobald die Box im Standby ist
+(eine Aufnahme läuft gerade)." 30
+        else
+          frage "dmxcsa-Updater: Neues dmxcsa ${ver} installiert.
+
+Jetzt neu starten, damit es aktiv wird?
+
+Ja = Neustart  ·  Nein = später (beim nächsten Standby)"; a=$?
+          if [ "$a" = 0 ]; then
+            log "Nutzer: Jetzt neu starten"
+            st_set REBOOT 0; sync
+            rmdir "$LOCK" 2>/dev/null
+            neustart
+          elif [ "$a" = 2 ]; then
+            log "Fenster nicht moeglich (OpenWebif), Neustart beim naechsten Standby"
+          else
+            log "Nutzer: spaeter (Nein oder keine Antwort), Neustart beim naechsten Standby"
+          fi
+        fi
       else
-        log "Neustart noetig, Box ist aber nicht im Standby oder nimmt auf: spaeter"
+        log "Neustart noch offen (schon gemeldet), wartet auf Standby"
       fi
     fi
     exit 0 ;;
