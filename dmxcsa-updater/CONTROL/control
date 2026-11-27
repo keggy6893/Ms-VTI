@@ -1,0 +1,15 @@
+Package: dmxcsa-updater
+Version: 1.0.0
+Description: dmxcsa-Updater - haelt dmxcsa automatisch aktuell (OSCam bleibt unangetastet)
+ Prueft nachts (cron) und beim Start auf neue dmxcsa-Versionen (openATV-Feed oder GitHub
+ oe-alliance-kernels/dmxcsa-modules) und installiert sie. Fehlt das Modul, wird es installiert.
+ Neustart nachts nur im Standby ohne Aufnahme. Fuer VTI, OpenATV, OpenPLi, Egami.
+Section: extra
+Priority: optional
+Maintainer: keggy6893
+License: GPLv3
+Homepage: https://github.com/keggy6893/Ms-VTI
+Architecture: all
+Depends: bash, curl
+Conflicts: dmxcsa-installer, enigma2-plugin-extensions-ms
+Replaces: dmxcsa-installer

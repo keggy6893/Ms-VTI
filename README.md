@@ -19,9 +19,22 @@ Status und Protokoll: **Plugins → Ms**.
 - dmxcsa: Installation (openATV-Feed, sonst GitHub) und **Auto-Update** per Cron (nachts) und beim Boot;
   neues Modul wird beim nächsten Neustart aktiv, nachts im Standby automatisch
 
+## Nur dmxcsa aktuell halten: dmxcsa-Updater
+Für alle, die **nur** dmxcsa automatisch aktualisieren wollen. OSCam, Config und Cam werden nicht angefasst.
+
+```
+wget -O /tmp/dmxup.ipk https://github.com/keggy6893/Ms-VTI/raw/main/release/dmxcsa-updater_1.0.0_all.ipk && opkg update && opkg install /tmp/dmxup.ipk
+```
+- prüft nachts (Cron) und beim Start, installiert neue dmxcsa-Versionen (openATV-Feed oder GitHub)
+- fehlt das Modul (z. B. nach Kernel-Update), wird es installiert
+- Neustart nachts nur im Standby ohne Aufnahme, sonst Hinweis am TV
+- ersetzt den dmxcsa-installer 1.0.11 (das Modul bleibt), nicht zusammen mit Ms (Ms enthält den Updater schon)
+- Protokoll: `/etc/dmxcsa-updater/update.log`
+
 ## Ordner
 - `release/` – ipk, `oscam-arm`, `oscam-mips`, `SHA256SUMS`, `manifest.json`
 - `ms/` – Quellen der Ms-ipk
+- `dmxcsa-updater/` – Quellen des dmxcsa-Updaters
 - `src/` – ältere Testversion „Ms VTI“ (nur VTI)
 
 ## Lizenz

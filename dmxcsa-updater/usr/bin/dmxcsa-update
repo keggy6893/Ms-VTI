@@ -1,0 +1,258 @@
+#!/bin/sh
+# dmxcsa-Updater: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
+#   --first       direkt nach der ipk-Installation (installiert ggf. + Neustart wie das Original)
+#   --install     nur installieren, kein Neustart
+#   --cron        naechtlicher Lauf: pruefen, aktualisieren, im Standby neu starten
+#   --boot        nach dem Start: pruefen (Neustart ist ja gerade passiert)
+#   --now         sofort pruefen (Taste im Plugin), Meldung am TV
+#   --loop        ohne cron: alle 24 Stunden --cron
+#   --setup-cron / --remove-cron
+#   --status      KEY=WERT fuer das Plugin
+PATH="$PATH:/sbin:/usr/sbin:/bin:/usr/bin"
+MODE=${1:---now}
+ST=/etc/dmxcsa-updater/state
+LOG=/etc/dmxcsa-updater/update.log
+LOCK=/tmp/dmxcsa-updater.lock
+API=https://api.github.com/repos/oe-alliance-kernels/dmxcsa-modules/releases/latest
+K=$(uname -r)
+mkdir -p /etc/dmxcsa-updater
+
+log() { echo "$(date '+%F %T') $*" >> "$LOG"; echo "$*"; }
+[ -f /usr/lib/dmxcsa-installer/tv.sh ] && . /usr/lib/dmxcsa-installer/tv.sh
+command -v tv >/dev/null 2>&1 || tv() { return 1; }
+
+st_get() { sed -n "s/^$1=//p" "$ST" 2>/dev/null | tail -n 1; }
+st_set() {
+  touch "$ST"; grep -v "^$1=" "$ST" > "$ST.tmp" 2>/dev/null; echo "$1=$2" >> "$ST.tmp"; mv -f "$ST.tmp" "$ST"
+}
+norm() { echo "$1" | sed 's/^[vV]//; s/~/-/g; s/[: ]//g'; }
+aktiv_version() { head -n 1 /proc/dmxcsa 2>/dev/null | awk '{ print $2 }' | sed 's/:$//'; }
+aktiv() { grep -q 'enabled=1' /proc/dmxcsa 2>/dev/null; }
+neu_version() {
+  curl -s -m 25 -A dmxcsa-updater "$API" | tr ',' '\n' | grep '"tag_name"' | head -n 1 \
+    | sed 's/.*"tag_name"[^"]*"\([^"]*\)".*/\1/'
+}
+ist_atv() { grep -qiE 'openatv' /etc/issue /etc/image-version 2>/dev/null; }
+modul_da() { [ -f "/lib/modules/$K/extra/dmxcsa.ko" ]; }
+
+warte_opkg() {
+  i=0
+  while pidof opkg >/dev/null 2>&1; do i=$((i+1)); [ "$i" -gt 150 ] && return 1; sleep 2; done
+  return 0
+}
+
+rc_meldung() {
+  if command -v update-rc.d >/dev/null 2>&1; then update-rc.d dmxcsa-meldung defaults 99 >/dev/null 2>&1 && return 0; fi
+  for r in 2 3 4 5; do mkdir -p /etc/rc$r.d; ln -sf ../init.d/dmxcsa-meldung /etc/rc$r.d/S99dmxcsa-meldung; done
+}
+
+# Installiert oder aktualisiert. 0 = neues Modul installiert (Neustart noetig)
+installiere() {
+  warte_opkg || { log "opkg ist gesperrt, spaeter erneut"; return 1; }
+  stub=$(mktemp -d /tmp/dmxcsa-stub.XXXXXX)
+  printf '#!/bin/sh\necho "Laden des Moduls auf den Neustart verschoben."\n' > "$stub/modprobe"
+  chmod 755 "$stub/modprobe"
+  quelle=
+  if ist_atv && PATH="$stub:$PATH" sh /usr/lib/dmxcsa-installer/feed.sh >> "$LOG" 2>&1; then
+    quelle=feed
+  elif PATH="$stub:$PATH" /usr/bin/dmxcsa --auto >> "$LOG" 2>&1; then
+    quelle=github
+  fi
+  rm -rf "$stub"
+  if [ -z "$quelle" ]; then
+    log "dmxcsa NICHT installiert (kein passendes Modul oder Download-Fehler, siehe Log)"
+    return 1
+  fi
+  depmod -a >/dev/null 2>&1
+  touch /etc/dmxcsa-pruefen
+  rc_meldung
+  st_set SOURCE "$quelle"
+  [ "$quelle" = github ] && [ -n "$NEU" ] && st_set VERSION "$(norm "$NEU")"
+  st_set REBOOT 1
+  st_set INSTALLED "$(date '+%F %T')"
+  log "dmxcsa installiert (Quelle: $quelle${NEU:+, Version $(norm "$NEU")}), aktiv nach Neustart"
+  return 0
+}
+
+# Prueft auf Updates. 0 = etwas installiert
+pruefe() {
+  st_set CHECKED "$(date '+%F %T')"
+  quelle=$(st_get SOURCE)
+  NEU=$(neu_version)
+  [ -n "$NEU" ] && st_set LATEST "$(norm "$NEU")"
+  if ! modul_da; then
+    log "Kein dmxcsa-Modul fuer Kernel $K vorhanden (neu oder nach Kernel-Update) -> installieren"
+    installiere; return $?
+  fi
+  if [ "$quelle" = feed ] || { [ -z "$quelle" ] && ist_atv; }; then
+    warte_opkg || return 1
+    opkg update >/dev/null 2>&1
+    if opkg list-upgradable 2>/dev/null | grep -qE "^(dmxcsa|kernel-module-dmxcsa)"; then
+      log "Feed-Update fuer dmxcsa gefunden"
+      if opkg upgrade dmxcsa "kernel-module-dmxcsa-$K" >> "$LOG" 2>&1; then
+        depmod -a >/dev/null 2>&1; touch /etc/dmxcsa-pruefen; rc_meldung
+        st_set SOURCE feed; st_set REBOOT 1; log "Feed-Update installiert, aktiv nach Neustart"; return 0
+      fi
+      log "Feed-Update fehlgeschlagen"; return 1
+    fi
+    log "dmxcsa aus dem Feed ist aktuell"; return 2
+  fi
+  if [ -z "$NEU" ]; then log "GitHub nicht erreichbar, naechster Versuch spaeter"; return 1; fi
+  hat=$(st_get VERSION); [ -n "$hat" ] || hat=$(aktiv_version)
+  if [ "$(norm "$hat")" = "$(norm "$NEU")" ]; then
+    log "dmxcsa ist aktuell ($(norm "$NEU"))"; return 2
+  fi
+  log "dmxcsa-Update: installiert ${hat:-?}, neu $(norm "$NEU")"
+  installiere
+}
+
+standby_ohne_aufnahme() {
+  s=$(curl -s -m 10 http://127.0.0.1/api/statusinfo 2>/dev/null)
+  [ -n "$s" ] || return 1
+  echo "$s" | grep -qiE '"inStandby"[^,}]*true' || return 1
+  echo "$s" | grep -qiE '"isRecording"[^,}]*true' && return 1
+  return 0
+}
+
+crontab_datei() {
+  for d in /etc/cron/crontabs /var/spool/cron/crontabs; do
+    [ -d "$d" ] && { echo "$d/root"; return 0; }
+  done
+  if command -v crond >/dev/null 2>&1; then mkdir -p /etc/cron/crontabs; echo /etc/cron/crontabs/root; return 0; fi
+  return 1
+}
+
+setup_cron() {
+  f=$(crontab_datei) || { log "Kein cron auf diesem Image, der Updater prueft beim Boot und alle 24 Stunden"; st_set CRON loop; return 1; }
+  min=$(awk 'BEGIN { srand(); print int(rand() * 60) }')
+  std=$(awk 'BEGIN { srand(); print 3 + int(rand() * 2) }')
+  touch "$f"; grep -v '# dmxcsa-updater' "$f" > "$f.tmp"
+  echo "$min $std * * * /usr/bin/dmxcsa-update --cron >/dev/null 2>&1 # dmxcsa-updater" >> "$f.tmp"
+  mv -f "$f.tmp" "$f"; chmod 600 "$f"
+  if ! pidof crond >/dev/null 2>&1; then
+    if [ -x /etc/init.d/busybox-cron ]; then /etc/init.d/busybox-cron start >/dev/null 2>&1
+    elif [ -x /etc/init.d/crond ]; then /etc/init.d/crond start >/dev/null 2>&1
+    else crond -c "$(dirname "$f")" >/dev/null 2>&1; fi
+  fi
+  # Zeitplan in crontab ggf. neu einlesen
+  command -v crontab >/dev/null 2>&1 && crontab -c "$(dirname "$f")" -l >/dev/null 2>&1
+  st_set CRON "$(printf '%02d:%02d' "$std" "$min")"
+  log "Cron eingerichtet: taeglich $(printf '%02d:%02d' "$std" "$min") ($f)"
+}
+
+remove_cron() {
+  for f in /etc/cron/crontabs/root /var/spool/cron/crontabs/root; do
+    [ -f "$f" ] && { grep -v '# dmxcsa-updater' "$f" > "$f.tmp"; mv -f "$f.tmp" "$f"; }
+  done
+}
+
+# Nur LESEN: steht extended_cw_api = 1 in der oscam.conf? (es wird nichts geaendert)
+ecw_hinweis() {
+  for c in $(find /etc/tuxbox/config /etc/tuxbox/config/oscam /usr/keys /etc/oscam -maxdepth 1 -name oscam.conf 2>/dev/null); do
+    awk '{ sub(/\r$/, "") }
+         /^[ \t]*\[/ { d = ($0 ~ /^[ \t]*\[dvbapi\]/) }
+         d && /^[ \t]*extended_cw_api[ \t]*=/ { v = $0; sub(/^[^=]*=[ \t]*/, "", v); sub(/[ \t]*(#.*)?$/, "", v) }
+         END { exit (v == "1") ? 0 : 1 }' "$c" && return 0
+  done
+  printf '\n\nHinweis: In oscam.conf fehlt unter [dvbapi]:\nextended_cw_api = 1'
+}
+
+# Log klein halten
+[ -f "$LOG" ] && [ "$(wc -l < "$LOG")" -gt 400 ] && { tail -n 200 "$LOG" > "$LOG.tmp"; mv -f "$LOG.tmp" "$LOG"; }
+
+case "$MODE" in
+  --status)
+    echo "AKTIV=$(aktiv && echo 1 || echo 0)"; echo "AKTIV_VERSION=$(aktiv_version)"
+    for k in SOURCE VERSION LATEST REBOOT CHECKED CRON INSTALLED; do echo "$k=$(st_get $k)"; done
+    exit 0 ;;
+  --setup-cron) setup_cron; exit $? ;;
+  --remove-cron) remove_cron; exit 0 ;;
+  --loop)
+    while true; do sleep 86400; "$0" --cron; done ;;
+esac
+
+mkdir "$LOCK" 2>/dev/null || { echo "laeuft bereits"; exit 0; }
+trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+
+case "$MODE" in
+  --first)
+    if aktiv && modul_da; then
+      pruefe; rc=$?
+      zeit=$(st_get CRON); [ "$zeit" = loop ] && zeit="alle 24 Stunden"
+      if [ "$rc" = 0 ]; then
+        tv 1 "dmxcsa-Updater ist eingerichtet.
+
+Neues dmxcsa installiert, aktiv nach dem nächsten Neustart
+(nachts im Standby automatisch).$(ecw_hinweis)
+
+Mit OK schließen." 0
+      else
+        tv 1 "dmxcsa-Updater ist eingerichtet.
+
+dmxcsa $(aktiv_version) läuft.
+Automatische Prüfung: täglich ${zeit:-nachts} und beim Start.$(ecw_hinweis)
+
+Mit OK schließen." 0
+      fi
+      exit 0
+    fi
+    NEU=$(neu_version); [ -n "$NEU" ] && st_set LATEST "$(norm "$NEU")"
+    tv 1 "dmxcsa wird installiert. Bitte NICHTS drücken." 0
+    if installiere; then
+      tvzu 2>/dev/null
+      tv 1 "FERTIG!
+
+Die Box startet in 20 Sekunden von selbst neu.
+Nach dem Neustart kommt eine Bestätigung.$(ecw_hinweis)
+
+Bis dahin bitte NICHTS drücken." 20
+      sleep 22; st_set REBOOT 0; sync
+      rmdir "$LOCK" 2>/dev/null
+      neustart
+    else
+      tvzu 2>/dev/null
+      grund="Für diese Box/diesen Kernel gibt es (noch) kein Modul."
+      grep -qE "Download fehlgeschlagen|Download ist leer|Could not resolve" "$LOG" && grund="Download fehlgeschlagen. Internet/DNS der Box prüfen."
+      tv 3 "dmxcsa wurde NICHT installiert.
+$grund
+Der Updater prüft täglich weiter.
+
+Mit OK schließen." 0
+    fi
+    exit 0 ;;
+  --install)
+    if aktiv && modul_da; then log "dmxcsa laeuft bereits ($(aktiv_version))"; st_set REBOOT 0; exit 2; fi
+    NEU=$(neu_version); [ -n "$NEU" ] && st_set LATEST "$(norm "$NEU")"
+    installiere; exit $? ;;
+  --boot)
+    st_set REBOOT 0
+    aktiv && log "Boot: dmxcsa $(aktiv_version) aktiv" || log "Boot: dmxcsa nicht aktiv"
+    pruefe; rc=$?
+    [ "$rc" = 0 ] && tv 1 "dmxcsa-Updater: dmxcsa-Update installiert.
+Wird beim nächsten Neustart aktiv." 15
+    exit 0 ;;
+  --now)
+    pruefe; rc=$?
+    case $rc in
+      0) tv 1 "dmxcsa-Updater: dmxcsa-Update installiert.
+Wird beim nächsten Neustart aktiv." 15 ;;
+      2) tv 1 "dmxcsa-Updater: dmxcsa ist aktuell ($(aktiv_version))." 8 ;;
+      *) tv 2 "dmxcsa-Updater: dmxcsa-Prüfung fehlgeschlagen.
+Details: /etc/dmxcsa-updater/update.log" 15 ;;
+    esac
+    exit 0 ;;
+  --cron)
+    pruefe
+    if [ "$(st_get REBOOT)" = 1 ]; then
+      if standby_ohne_aufnahme; then
+        log "Box im Standby ohne Aufnahme: Neustart fuer dmxcsa-Update"
+        st_set REBOOT 0; sync
+        rmdir "$LOCK" 2>/dev/null
+        neustart
+      else
+        log "Neustart noetig, Box ist aber nicht im Standby oder nimmt auf: spaeter"
+      fi
+    fi
+    exit 0 ;;
+  *) echo "Benutzung: $0 --install|--cron|--boot|--now|--status|--setup-cron|--remove-cron"; exit 1 ;;
+esac
