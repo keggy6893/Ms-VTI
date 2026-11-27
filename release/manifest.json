@@ -1,0 +1,16 @@
+{
+  "name": "Ms OSCam",
+  "version": "11991",
+  "builds": {
+    "arm": {
+      "version": "11991",
+      "url": "https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/release/oscam-arm",
+      "sha256": "23c86e9f13c7f846bc5bc647fcc65dc01143ce8610acdd6bda136d37fd93b86e"
+    },
+    "mipsel": {
+      "version": "11991",
+      "url": "https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/release/oscam-mips",
+      "sha256": "65ce882e35e1567ef7d0f6eac10f96000868bac1d0bb3bbc5a1cb2389981c0b9"
+    }
+  }
+}
