@@ -1,0 +1,50 @@
+#!/bin/sh
+# Ms VTI: erkennt VU+ Box, CPU, Kernel und ob es ein dmxcsa-Modul gibt.
+# Aufruf: ms-vti-boxcheck        -> Klartext
+#         ms-vti-boxcheck --vars -> KEY=WERT (fuer eval)
+modell=$(cat /proc/stb/info/vumodel 2>/dev/null | tr -d ' \n\r')
+if [ -n "$modell" ]; then
+  box="vu$modell"
+else
+  box=$(hostname 2>/dev/null)
+fi
+cpu=$(uname -m)
+kernel=$(uname -r)
+
+case "$cpu" in
+  arm*|aarch64) oscam=arm ;;
+  mips*)        oscam=mips ;;
+  *)            oscam=keine ;;
+esac
+
+# Module im dmxcsa-Release (Box:Kernel). Nur Vorpruefung, die echte Auswahl
+# macht "dmxcsa --auto" mit dem aktuellen Release.
+liste="vuduo:3.9.6 vusolo:3.9.6 vuuno:3.9.6 vuultimo:3.9.6
+vuduo2:3.13.5 vusolo2:3.13.5 vusolose:3.13.5 vuzero:3.13.5
+vusolo4k:3.14.28-1.8 vuuno4k:3.14.28-1.12 vuultimo4k:3.14.28-1.12
+vuzero4k:4.1.20-1.9 vuuno4kse:4.1.20-1.9 vuduo4klite:4.1.20-1.9
+vuduo4k:4.1.45-1.17 vuduo4kse:4.1.45-1.17"
+
+soll=
+for e in $liste; do
+  [ "${e%%:*}" = "$box" ] && soll=${e#*:}
+done
+if [ -z "$soll" ]; then
+  dmx=unbekannt; dmxtext="Box $box nicht in der Modulliste"
+elif [ "$soll" = "$kernel" ]; then
+  dmx=ok; dmxtext="dmxcsa-Modul vorhanden"
+else
+  dmx=kernel; dmxtext="Kernel $kernel, Modul gibt es nur fuer $soll"
+fi
+
+if [ "$1" = "--vars" ]; then
+  echo "BOX='$box'"; echo "CPU='$cpu'"; echo "KERNEL='$kernel'"
+  echo "OSCAM='$oscam'"; echo "DMX='$dmx'"; echo "DMXTEXT='$dmxtext'"
+else
+  echo "Box:    $box"
+  echo "CPU:    $cpu (OSCam: $oscam)"
+  echo "Kernel: $kernel"
+  echo "dmxcsa: $dmxtext"
+  [ "$oscam" = mips ] && echo "Hinweis: MIPS, Sky in Software kann ruckeln."
+fi
+exit 0

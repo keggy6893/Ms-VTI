@@ -1,0 +1,11 @@
+#!/bin/sh
+[ -n "$D" ] && exit 0
+CAM=/usr/script/oscam-tj-11991_cam.sh
+if [ "$1" = remove ]; then
+  # Nur unseren Eintrag als aktive Cam entfernen, fremde Cams nicht anfassen
+  if [ "$(readlink -f /etc/init.d/current_cam.sh 2>/dev/null)" = "$CAM" ]; then
+    rm -f /etc/init.d/current_cam.sh
+  fi
+fi
+[ -x "$CAM" ] && "$CAM" stop >/dev/null 2>&1
+exit 0

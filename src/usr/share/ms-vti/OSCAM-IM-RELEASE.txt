@@ -1,0 +1,1 @@
+Die OSCam-Programme liegen im Release (oscam-arm, oscam-mips).

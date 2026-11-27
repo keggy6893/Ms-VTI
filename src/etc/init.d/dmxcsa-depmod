@@ -1,0 +1,11 @@
+#!/bin/sh
+# Laeuft beim Start VOR /etc/init.d/dmxcsa (S66): fehlt das Modul im Modulverzeichnis,
+# wird das Verzeichnis erneuert, damit modprobe es findet.
+[ "$1" = start ] || exit 0
+PATH="$PATH:/sbin:/usr/sbin:/bin:/usr/bin"
+k=$(uname -r)
+[ -f "/lib/modules/$k/extra/dmxcsa.ko" ] || exit 0
+grep -q 'dmxcsa\.ko' "/lib/modules/$k/modules.dep" 2>/dev/null && exit 0
+echo "$(date) Eintrag fehlt, depmod -a" >> /etc/dmxcsa-boot.log
+depmod -a >> /etc/dmxcsa-boot.log 2>&1
+exit 0

@@ -1,0 +1,16 @@
+Package: enigma2-plugin-cams-ms-vti
+Version: 11991-1
+Description: Ms VTI - OScam 2 rev: 11991 + dmxcsa fuer alle VU+ (ARM/MIPS) unter VTI
+ Erkennt Box, CPU, Kernel und Netzwerk selbst. OSCam von GitHub keggy6893/Ms-VTI
+ (Pruefsumme) oder eingebaut, startet automatisch als aktive Cam. Vorhandene
+ Config bleibt, dvbapiau und extended_cw_api werden gesetzt. dmxcsa wird
+ automatisch installiert, danach Neustart.
+Section: base
+Priority: optional
+Maintainer: keggy6893
+License: GPLv3
+Homepage: https://github.com/keggy6893/Ms-VTI
+Architecture: all
+Depends: bash, curl, libusb-1.0-0
+Conflicts: enigma2-plugin-cams-oscam.2.11991, enigma2-plugin-cams-oscam-dmxcsa-vti, dmxcsa-installer
+Replaces: enigma2-plugin-cams-oscam.2.11991, enigma2-plugin-cams-oscam-dmxcsa-vti, dmxcsa-installer

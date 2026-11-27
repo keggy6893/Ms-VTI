@@ -1,0 +1,12 @@
+#!/bin/sh
+# Config in /etc/tuxbox/config und die Sicherungen bleiben erhalten.
+# Das Kernelmodul bleibt installiert: opkg remove kernel-module-dmxcsa
+[ "$1" = remove ] && {
+  rm -f /usr/bin/oscam-tj-11991
+  update-rc.d -f dmxcsa-depmod remove >/dev/null 2>&1
+  update-rc.d -f dmxcsa-meldung remove >/dev/null 2>&1
+  rm -f /etc/rcS.d/S65dmxcsa-depmod /etc/rc*.d/S99dmxcsa-meldung
+  rm -f /etc/dmxcsa-boot.log /etc/dmxcsa-install.log /etc/dmxcsa-pruefen /etc/ms-vti-install.log
+  rm -rf /usr/share/ms-vti
+}
+exit 0

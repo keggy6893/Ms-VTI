@@ -1,0 +1,81 @@
+#!/bin/sh
+# Ms VTI: erkennt Netzwerk (Adapter, DHCP/statisch, Router) und sorgt fuer einen
+# funktionierenden DNS. Ein DNS, der schon funktioniert, wird NIE geaendert.
+# Aufruf: ms-vti-netcheck        -> Klartext
+#         ms-vti-netcheck --vars -> KEY=WERT (fuer eval)
+ARG=$1
+PATH="$PATH:/sbin:/usr/sbin:/bin:/usr/bin"
+RES=/etc/resolv.conf
+IFS_DATEI=/etc/network/interfaces
+TESTURL=https://api.github.com/
+
+# --- Adapter und Router ------------------------------------------------
+dev=; gw=
+if command -v ip >/dev/null 2>&1; then
+  set -- $(ip route 2>/dev/null | awk '$1 == "default" { for (i = 1; i < NF; i++) { if ($i == "via") g = $(i+1); if ($i == "dev") d = $(i+1) } print d, g; exit }')
+  dev=$1; gw=$2
+fi
+if [ -z "$gw" ] && [ -r /proc/net/route ]; then
+  zeile=$(awk '$2 == "00000000" && $3 != "00000000" { print $1, $3; exit }' /proc/net/route)
+  if [ -n "$zeile" ]; then
+    dev=${zeile%% *}; h=${zeile#* }
+    a=$(echo "$h" | cut -c7-8); b=$(echo "$h" | cut -c5-6); c=$(echo "$h" | cut -c3-4); d=$(echo "$h" | cut -c1-2)
+    gw=$(printf '%d.%d.%d.%d' "0x$a" "0x$b" "0x$c" "0x$d")
+  fi
+fi
+modus=$(awk -v d="$dev" '$1 == "iface" && $2 == d { print $4; exit }' "$IFS_DATEI" 2>/dev/null)
+[ -n "$modus" ] || modus=unbekannt
+eingetragen=$(awk -v d="$dev" '
+  $1 == "iface" { drin = ($2 == d); next }
+  drin && $1 == "dns-nameservers" { for (i = 2; i <= NF; i++) printf "%s ", $i }' "$IFS_DATEI" 2>/dev/null)
+
+dns_test() { curl -s -m 8 -o /dev/null "$TESTURL"; }
+aktuell() { awk '$1 == "nameserver" { printf "%s ", $2 }' "$RES" 2>/dev/null; }
+
+status=; dns=
+if [ -z "$gw" ]; then
+  status=kein_netz
+elif dns_test; then
+  status=ok; dns=$(aktuell)
+else
+  # Kein funktionierender DNS: Kandidaten der Reihe nach testen
+  cp "$RES" /tmp/ms-vti-resolv.bak 2>/dev/null || : > /tmp/ms-vti-resolv.bak
+  kandidaten=
+  for k in $eingetragen $gw 1.1.1.1 8.8.8.8 9.9.9.9; do
+    case " $kandidaten " in *" $k "*) ;; *) kandidaten="$kandidaten $k" ;; esac
+  done
+  for k in $kandidaten; do
+    echo "nameserver $k" > "$RES"
+    if dns_test; then dns=$k; status=repariert; break; fi
+  done
+  if [ -z "$dns" ]; then
+    cp /tmp/ms-vti-resolv.bak "$RES" 2>/dev/null
+    if ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1; then status=kein_dns; else status=kein_internet; fi
+  elif [ "$modus" = static ] && [ -z "$eingetragen" ]; then
+    # Dauerhaft eintragen wie enigma2 (nur bei fester IP und nur wenn nichts drinsteht)
+    cp "$IFS_DATEI" "$IFS_DATEI.vor-ms-vti" 2>/dev/null
+    awk -v d="$dev" -v n="$dns" '
+      $1 == "iface" { if (drin && !fertig) { print "\tdns-nameservers " n; fertig = 1 } drin = ($2 == d) }
+      drin && NF == 0 && !fertig { print "\tdns-nameservers " n; fertig = 1 }
+      { print }
+      END { if (drin && !fertig) print "\tdns-nameservers " n }' "$IFS_DATEI.vor-ms-vti" > "$IFS_DATEI"
+    status=repariert_dauerhaft
+  fi
+fi
+
+case $status in
+  ok)                  text="Netzwerk OK ($dev, $modus, Router $gw, DNS ${dns% })" ;;
+  repariert)           text="DNS fehlte, nutze jetzt $dns ($dev, $modus, Router $gw)" ;;
+  repariert_dauerhaft) text="DNS fehlte, $dns fest eingetragen ($dev, statisch, Router $gw)" ;;
+  kein_dns)            text="Internet da, aber kein DNS funktioniert" ;;
+  kein_internet)       text="Kein Internet ($dev, Router ${gw:-?})" ;;
+  kein_netz)           text="Kein Netzwerk gefunden (kein Router)" ;;
+esac
+
+if [ "$ARG" = "--vars" ]; then
+  echo "NETDEV='$dev'"; echo "NETMODE='$modus'"; echo "GATEWAY='$gw'"
+  echo "DNS='${dns% }'"; echo "NETSTATUS='$status'"; echo "NETTEXT='$text'"
+else
+  echo "$text"
+fi
+case $status in ok|repariert*) exit 0 ;; *) exit 1 ;; esac

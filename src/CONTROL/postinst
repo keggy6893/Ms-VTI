@@ -1,0 +1,229 @@
+#!/bin/sh
+# Ms VTI: OSCam 11991 + dmxcsa fuer alle VU+ Boxen (ARM/MIPS) unter VTI
+#  1. Box und Netzwerk erkennen (DNS nur reparieren, wenn keiner geht)
+#  2. Config sichern, OSCam von GitHub (Pruefsumme) oder eingebaut installieren
+#  3. Config: vorhandene Dateien bleiben, dvbapiau + extended_cw_api erzwingen
+#  4. OSCam als aktive VTI-Cam setzen und starten
+#  5. dmxcsa im Hintergrund, danach automatischer Neustart
+[ -n "$D" ] && exit 0
+
+SHARE=/usr/share/ms-vti
+CFG=/etc/tuxbox/config
+CAM=/usr/script/oscam-tj-11991_cam.sh
+BIN=/usr/bin/oscam-tj-11991
+GH=https://github.com/keggy6893/Ms-VTI/releases/latest/download
+LOG=/etc/ms-vti-install.log
+
+chmod 755 /usr/bin/dmxcsa /usr/bin/ms-vti-boxcheck /usr/bin/ms-vti-netcheck "$CAM" \
+          /etc/init.d/dmxcsa-depmod /etc/init.d/dmxcsa-meldung 2>/dev/null
+log() { echo "$*"; echo "$(date '+%F %T') $*" >> "$LOG"; }
+: > "$LOG"
+
+# --- 1. Box und Netzwerk -------------------------------------------------
+eval "$(/usr/bin/ms-vti-boxcheck --vars)"
+log "Box: $BOX, CPU: $CPU ($OSCAM), Kernel: $KERNEL, dmxcsa: $DMXTEXT"
+if [ "$OSCAM" = keine ]; then
+  log "FEHLER: CPU $CPU wird nicht unterstuetzt."
+  exit 1
+fi
+eval "$(/usr/bin/ms-vti-netcheck --vars)"
+log "Netz: $NETTEXT"
+
+# --- 2. Config sichern ------------------------------------------------------
+if [ -d "$CFG" ] && [ -n "$(ls -A "$CFG" 2>/dev/null)" ]; then
+  sich="/etc/tuxbox/config-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
+  tar czf "$sich" -C /etc/tuxbox config 2>/dev/null && log "Config gesichert: $sich"
+fi
+
+# OpenSSL 1.0.0 fuer die ARM-OSCam (MIPS ist statisch gebaut)
+if [ "$OSCAM" = arm ]; then
+  for lib in libssl libcrypto; do
+    if [ ! -e /usr/lib/$lib.so.1.0.0 ] && [ -e /usr/lib/$lib.so.1.0.2 ]; then
+      ln -sf /usr/lib/$lib.so.1.0.2 /usr/lib/$lib.so.1.0.0 && log "$lib.so.1.0.0 -> 1.0.2 angelegt"
+    fi
+    [ -e /usr/lib/$lib.so.1.0.0 ] || log "WARNUNG: /usr/lib/$lib.so.1.0.0 fehlt (opkg install libssl1.0.0 libcrypto1.0.0)"
+  done
+fi
+
+# --- OSCam-Programm: GitHub (mit Pruefsumme), sonst eingebaut ---------------
+quelle=eingebaut
+src="$SHARE/bin/oscam-$OSCAM"
+tmp=$(mktemp -d /tmp/ms-vti.XXXXXX)
+case $NETSTATUS in
+  ok|repariert*)
+    if command -v sha256sum >/dev/null 2>&1 \
+       && curl -fsL -m 90 -o "$tmp/oscam-$OSCAM" "$GH/oscam-$OSCAM" \
+       && curl -fsL -m 30 -o "$tmp/SHA256SUMS" "$GH/SHA256SUMS" \
+       && ( cd "$tmp" && grep " oscam-$OSCAM\$" SHA256SUMS | sha256sum -c - >/dev/null 2>&1 ); then
+      quelle=GitHub; src="$tmp/oscam-$OSCAM"
+    else
+      log "GitHub nicht erreichbar oder Pruefsumme falsch, nehme eingebaute OSCam."
+    fi ;;
+esac
+pidof oscam-tj-11991 >/dev/null 2>&1 && "$CAM" stop >/dev/null 2>&1
+cp "$src" "$BIN.neu" && chmod 755 "$BIN.neu" && mv -f "$BIN.neu" "$BIN"
+if ! "$BIN" -V >/dev/null 2>&1 && [ "$quelle" = GitHub ]; then
+  log "OSCam von GitHub startet nicht, nehme eingebaute OSCam."
+  cp "$SHARE/bin/oscam-$OSCAM" "$BIN" && chmod 755 "$BIN"; quelle=eingebaut
+fi
+rm -rf "$tmp" "${SHARE:?}/bin"   # Platz sparen (wichtig fuer MIPS-Boxen)
+version=$("$BIN" -V 2>/dev/null | grep -m1 -i 'version' | sed 's/.*[Vv]ersion[: ]*//')
+log "OSCam installiert: Quelle $quelle ${version:+(Version $version)}"
+
+# --- 3. Config ----------------------------------------------------------------
+mkdir -p "$CFG"
+for f in oscam.conf oscam.user oscam.server; do
+  if [ ! -e "$CFG/$f" ]; then cp "$SHARE/config/$f" "$CFG/$f"; log "$f neu angelegt"; fi
+done
+
+# dvbapiau erzwingen: au = 1, group = 1-9; andere Accounts bleiben unangetastet
+u="$CFG/oscam.user"
+cp "$u" /tmp/ms-vti-user.alt
+awk '
+  function fertig() { if (dv) { if (!au) print "au                            = 1"; if (!gr) print "group                         = 1,2,3,4,5,6,7,8,9" } dv = 0; au = 0; gr = 0 }
+  { sub(/\r$/, "") }
+  /^[ \t]*\[/ { fertig(); print; next }
+  /^[ \t]*user[ \t]*=/ { w = $0; sub(/^[^=]*=[ \t]*/, "", w); sub(/[ \t]+$/, "", w); if (w == "dvbapiau") { dv = 1; gefunden = 1 } print; next }
+  dv && /^[ \t]*au[ \t]*=/    { print "au                            = 1"; au = 1; next }
+  dv && /^[ \t]*group[ \t]*=/ { print "group                         = 1,2,3,4,5,6,7,8,9"; gr = 1; next }
+  { print }
+  END { fertig(); if (!gefunden) { print ""; print "[account]"; print "user                          = dvbapiau"; print "au                            = 1"; print "group                         = 1,2,3,4,5,6,7,8,9" } }
+' /tmp/ms-vti-user.alt > "$u"
+cmp -s /tmp/ms-vti-user.alt "$u" || log "oscam.user: dvbapiau (au 1, Gruppen 1-9) gesetzt"
+rm -f /tmp/ms-vti-user.alt
+
+# extended_cw_api = 1 unter [dvbapi]
+conf="$CFG/oscam.conf"
+if ! awk '{ sub(/\r$/, "") }
+          /^[ \t]*\[/ { d = ($0 ~ /^[ \t]*\[dvbapi\]/) }
+          d && /^[ \t]*extended_cw_api[ \t]*=/ { v = $0; sub(/^[^=]*=[ \t]*/, "", v); sub(/[ \t]*(#.*)?$/, "", v) }
+          END { exit (v == "1") ? 0 : 1 }' "$conf"; then
+  cp "$conf" /tmp/ms-vti-conf.alt
+  awk '{ sub(/\r$/, "") }
+       /^[ \t]*\[/ {
+         if (d && !done) { print "extended_cw_api               = 1"; done = 1 }
+         d = ($0 ~ /^[ \t]*\[dvbapi\]/); if (d) seen = 1
+         print; next }
+       d && /^[ \t]*extended_cw_api[ \t]*=/ { if (!done) { print "extended_cw_api               = 1"; done = 1 }; next }
+       { print }
+       END {
+         if (d && !done) print "extended_cw_api               = 1"
+         if (!seen) { print ""; print "[dvbapi]"; print "enabled                       = 1"; print "user                          = dvbapiau"; print "extended_cw_api               = 1" }
+       }' /tmp/ms-vti-conf.alt > "$conf"
+  rm -f /tmp/ms-vti-conf.alt
+  log "oscam.conf: extended_cw_api = 1 gesetzt"
+fi
+
+# --- 4. Als aktive VTI-Cam setzen und starten -------------------------------
+akt=/etc/init.d/current_cam.sh
+if [ -e "$akt" ] && [ "$(readlink -f "$akt")" != "$CAM" ]; then
+  log "Andere Cam wird gestoppt: $(readlink -f "$akt")"
+  "$akt" stop >/dev/null 2>&1
+fi
+ln -sf "$CAM" "$akt"
+"$CAM" start >/dev/null 2>&1
+sleep 2
+if pidof oscam-tj-11991 >/dev/null 2>&1; then log "OSCam laeuft (aktive Cam, startet bei jedem Boot)"; else log "WARNUNG: OSCam laeuft nicht, siehe /tmp/oscam.log"; fi
+
+# --- Startskripte -------------------------------------------------------
+rc_add() { # name nummer S|D
+  if command -v update-rc.d >/dev/null 2>&1; then
+    if [ "$3" = S ]; then update-rc.d "$1" start "$2" S . >/dev/null 2>&1 && return 0
+    else update-rc.d "$1" defaults "$2" >/dev/null 2>&1 && return 0; fi
+  fi
+  if [ "$3" = S ]; then mkdir -p /etc/rcS.d; ln -sf ../init.d/"$1" /etc/rcS.d/S"$2""$1"
+  else for r in 2 3 4 5; do mkdir -p /etc/rc$r.d; ln -sf ../init.d/"$1" /etc/rc$r.d/S"$2""$1"; done; fi
+}
+rc_add dmxcsa-depmod 65 S
+
+# --- 5. dmxcsa im Hintergrund (erst wenn opkg fertig ist) ----------------
+(
+  trap '' HUP
+  . /usr/lib/dmxcsa-installer/tv.sh
+  i=0
+  while pidof opkg >/dev/null 2>&1; do
+    i=$((i+1)); [ "$i" -gt 150 ] && exit 1; sleep 2
+  done
+  kopf="Ms VTI
+Box: $BOX ($OSCAM), Kernel $KERNEL
+$NETTEXT
+OSCam: $quelle, läuft als aktive Cam"
+
+  if grep -q 'enabled=1' /proc/dmxcsa 2>/dev/null; then
+    tv 1 "$kopf
+
+dmxcsa läuft bereits, kein Neustart nötig.
+
+Mit OK schließen." 0
+    exit 0
+  fi
+  case $NETSTATUS in
+    ok|repariert*) ;;
+    *) tv 3 "$kopf
+
+dmxcsa wurde NICHT installiert:
+$NETTEXT
+Netzwerk prüfen, dann die ipk noch einmal installieren.
+
+Mit OK schließen." 0
+       cp /tmp/dmxcsa-auto.log /etc/dmxcsa-install.log 2>/dev/null; exit 1 ;;
+  esac
+
+  offen=0
+  tv 1 "$kopf
+
+dmxcsa wird installiert. Bitte NICHTS drücken." 0 && offen=1
+  sleep 25
+  ( sleep 180; [ "$offen" = 1 ] && tvzu; tv 2 "dmxcsa braucht länger als üblich.
+
+NICHT neu starten. Noch 10 Minuten warten." 30 ) &
+  watch=$!
+  ok=0
+  stub=$(mktemp -d /tmp/dmxcsa-stub.XXXXXX)
+  printf '#!/bin/sh\necho "Laden des Moduls auf den Neustart verschoben."\n' > "$stub/modprobe"
+  chmod 755 "$stub/modprobe"
+  if PATH="$stub:$PATH" /usr/bin/dmxcsa --auto; then
+     echo "Quelle: GitHub"
+     kill "$watch" 2>/dev/null
+     depmod -a || echo "Hinweis: depmod fehlgeschlagen."
+     touch /etc/dmxcsa-pruefen
+     rc_add dmxcsa-meldung 99 D
+     ok=1
+     [ "$offen" = 1 ] && tvzu
+  else
+     kill "$watch" 2>/dev/null
+     grund="Unbekannter Fehler."
+     grep -qE "nicht eindeutig|kein Modul für Kernel|Kein eindeutiges" /tmp/dmxcsa-auto.log && grund="Für diese Box gibt es kein passendes Modul ($DMXTEXT)."
+     grep -qE "Download fehlgeschlagen|Download ist leer|Could not resolve" /tmp/dmxcsa-auto.log && grund="Download fehlgeschlagen. Internetverbindung der Box prüfen."
+     grep -q "HTTP 404" /tmp/dmxcsa-auto.log && grund="Download Quelle nicht gefunden. Bitte eine neue Version der ipk verwenden."
+     [ "$offen" = 1 ] && tvzu
+     tv 3 "dmxcsa wurde NICHT installiert.
+$grund
+
+OSCam läuft trotzdem.
+
+Mit OK schließen." 0
+  fi
+  rm -rf "$stub"
+  cp /tmp/dmxcsa-auto.log /etc/dmxcsa-install.log 2>/dev/null || true
+  if [ "$ok" = 1 ]; then
+     hinweis=
+     [ "$OSCAM" = mips ] && hinweis="
+Hinweis MIPS-Box: Sky kann in Software ruckeln."
+     if tv 1 "FERTIG!
+
+Die Box startet in 20 Sekunden von selbst neu.
+Nach dem Neustart kommt nach 1 bis 2 Minuten eine Bestätigung.
+OSCam startet automatisch.$hinweis
+
+Bis dahin bitte NICHTS drücken." 20; then sleep 20; else sleep 5; fi
+     sync
+     echo "Starte neu ..."
+     cp /tmp/dmxcsa-auto.log /etc/dmxcsa-install.log 2>/dev/null || true
+     neustart
+  fi
+) </dev/null >/tmp/dmxcsa-auto.log 2>&1 &
+
+echo "Ms VTI: OSCam läuft. dmxcsa wird im Hintergrund installiert, bitte auf die Meldung am Fernseher warten."
+echo "Protokoll: $LOG"
+exit 0
