@@ -20,7 +20,7 @@ STATE_FILE = STATE_DIR + "/state.json"
 SETTINGS_FILE = STATE_DIR + "/settings.json"
 
 PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 
 def R(path):

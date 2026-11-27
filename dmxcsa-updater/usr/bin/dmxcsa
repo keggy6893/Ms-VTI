@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Paket aus dem aktuellen dmxcsa-Release suchen, auswählen und installieren.
-# (dmxcsa-installer 1.0.11, unverändert übernommen für VTI)
 set -euo pipefail
+
+clear
 
 API_URL="https://api.github.com/repos/oe-alliance-kernels/dmxcsa-modules/releases/latest"
 workdir=
 
 cleanup() {
   if [[ -n ${workdir:-} ]]; then
-     rm -rf -- "$workdir"
+    rm -rf -- "$workdir"
   fi
 }
 trap cleanup EXIT
@@ -20,7 +21,7 @@ die() {
 
 usage() {
   cat <<'EOF'
-Verwendung: dmxcsa [--ipk|--deb]
+Verwendung: dmxcsa [--ipk|--deb|--remove]
 
 Liest den Boxnamen vom Webinterface auf http://localhost.
 Enter übernimmt den erkannten Namen, eine eigene Eingabe ersetzt ihn.
@@ -29,7 +30,11 @@ https://github.com/oe-alliance-kernels/dmxcsa-modules/releases/latest
 und installiert die gewählte Nummer. Statt einer Nummer kann auch ein
 anderer Boxname eingegeben werden.
 
-Ohne Option gilt opkg/.ipk, sobald opkg installiert ist, sonst dpkg/.deb.
+Boxname remove oder --remove entfernt dmxcsa und kernel-module-dmxcsa
+mit opkg remove oder dpkg --remove, je nach System.
+Boxname exit beendet das Script.
+
+Ohne Option werden .deb und .ipk angezeigt. --deb oder --ipk begrenzt die Liste.
 EOF
 }
 
@@ -38,29 +43,35 @@ normalize() {
   printf '%s' "${s//[^a-z0-9]/}"
 }
 
-detect_ext() {
-  if command -v opkg >/dev/null 2>&1; then
-     printf '%s\n' ipk
-  elif command -v dpkg >/dev/null 2>&1; then
-     printf '%s\n' deb
-  else
-     return 1
+package_order() {
+  if [[ -d /etc/opkg || -d /var/lib/opkg ]]; then
+    printf '%s\n' ipk
+    return
   fi
+  if command -v dpkg >/dev/null 2>&1; then
+    printf '%s\n' deb
+    return
+  fi
+  if command -v opkg >/dev/null 2>&1; then
+    printf '%s\n' ipk
+    return
+  fi
+  return 1
 }
 
 http_get() {
   local url=$1 dest=$2
   local code
   if command -v curl >/dev/null 2>&1; then
-     code=$(curl -fsSL --retry 3 --retry-delay 1 -A dmxcsa -o "$dest" -w '%{http_code}' "$url") || true
+    code=$(curl -kfsSL --retry 3 --retry-delay 1 -A dmxcsa -o "$dest" -w '%{http_code}' "$url") || true
   elif command -v wget >/dev/null 2>&1; then
-     if wget -q -O "$dest" -U dmxcsa "$url"; then
-        code=200
-     else
-        code=000
-     fi
+    if wget -q -O "$dest" -U dmxcsa "$url"; then
+      code=200
+    else
+      code=000
+    fi
   else
-     die "curl oder wget wird benötigt."
+    die "curl oder wget wird benötigt."
   fi
   [[ $code == 200 ]] || die "Download fehlgeschlagen (HTTP ${code}): ${url}"
   [[ -s $dest ]] || die "Download ist leer: ${url}"
@@ -92,73 +103,74 @@ load_release() {
   tag=
   release_names=()
   release_urls=()
-  ko_names=()
   while IFS= read -r line || [[ -n $line ]]; do
     case $line in
-       *'"tag_name"'*)
-         if [[ -z $tag ]]; then
-            tag=$(field_value "$line")
-         fi
-           ;;
-        *browser_download_url*)
-           url=$(field_value "$line")
-           name=${url##*/}
-           name=${name//%20/ }
-           case $name in
-              *.ko) ko_names+=("$name") ;;
-              *.ipk|*.deb)
-                release_names+=("$name")
-                release_urls+=("$url")
-                ;;
-           esac
-           ;;
-      esac
-    done < <(tr ',' '\n' < "$json" | grep -e '"tag_name"' -e browser_download_url)
-    [[ -n $tag ]] || die "Release-Antwort enthält keinen Tag."
+      *'"tag_name"'*)
+        if [[ -z $tag ]]; then
+          tag=$(field_value "$line")
+        fi
+        ;;
+      *browser_download_url*)
+        url=$(field_value "$line")
+        name=${url##*/}
+        name=${name//%20/ }
+        case $name in
+          *.ipk|*.deb)
+            release_names+=("$name")
+            release_urls+=("$url")
+            ;;
+        esac
+        ;;
+    esac
+  done < <(tr ',' '\n' < "$json" | grep -e '"tag_name"' -e browser_download_url)
+  [[ -n $tag ]] || die "Release-Antwort enthält keinen Tag."
 }
 
 collect_matches() {
-  local query_norm=$1 ext=$2
-  local i name url token token_norm rank
+  local query_norm=$1 allowed=$2 prefer=$3
+  local i name url token token_norm rank ext bias
   match_lines=()
   for i in "${!release_names[@]}"; do
     name=${release_names[$i]}
     url=${release_urls[$i]}
-    [[ $name == *.$ext ]] || continue
+    ext=${name##*.}
+    [[ " $allowed " == *" $ext "* ]] || continue
     token=$(box_token "$name")
     token_norm=$(normalize "$token")
     [[ -n $token_norm ]] || continue
     rank=
     if [[ $token_norm == "$query_norm" ]]; then
-       rank=0
+      rank=0
     elif [[ $token_norm == "$query_norm"* ]]; then
-       rank=1
+      rank=1
     elif [[ $token_norm == *"$query_norm"* ]]; then
-       rank=2
+      rank=2
     elif [[ $query_norm == *kernelmodule* && $query_norm == *"$token_norm"* ]]; then
-       rank=3
+      rank=3
     else
-       continue
+      continue
     fi
-    match_lines+=("${rank}"$'\t'"${name}"$'\t'"${url}")
+    bias=1
+    [[ $ext == "$prefer" ]] && bias=0
+    match_lines+=("${rank}"$'\t'"${bias}"$'\t'"${name}"$'\t'"${url}")
   done
 }
 
 refine_boxname() {
   local _boxname=$1
   if [[ $_boxname == *UHD* ]]; then
-     _boxname=${_boxname//UHD/}
+    _boxname=${_boxname//UHD/}
   fi
   if [[ $_boxname == *4k* ]]; then
-     _boxname=${_boxname// /}
+    _boxname=${_boxname// /}
   fi
   if [[ $_boxname == " "* ]]; then
-     _boxname=${_boxname#" "}
+    _boxname=${_boxname#" "}
   fi
   if [[ $_boxname == "one" ]]; then
-     _boxname=dreamone
+    _boxname=dreamone
   elif [[ $_boxname == "two" ]]; then
-     _boxname=dreamtwo
+    _boxname=dreamtwo
   fi
   _boxname=${_boxname// /}
   printf '%s' "$_boxname"
@@ -170,11 +182,11 @@ detect_boxname() {
   # Dieselben Aufrufe wie in der erprobten Box-Erkennung. pipefail ist dort aus,
   # sonst bricht grep ohne Treffer die Erkennung beim Start ab.
   set +o pipefail
-  SESSIONID=`curl -s -X POST "http://localhost/web/session" | grep -o -E "<e2sessionid>(.*)</e2sessionid>" |sed "s|.*<e2sessionid>\(.*\)</e2sessionid>.*|\\1|"`
-  _boxname=`curl -s -X POST "http://localhost/web/deviceinfo?&sessionid=$SESSIONID" | grep -o -E "<e2devicename>(.*)</e2devicename>" |sed "s|.*<e2devicename>\(.*\)</e2devicename>.*|\\1|"`
+  SESSIONID=`curl -ks -X POST "http://localhost/web/session" | grep -o -E "<e2sessionid>(.*)</e2sessionid>" |sed "s|.*<e2sessionid>\(.*\)</e2sessionid>.*|\\1|"`
+  _boxname=`curl -ks -X POST "http://localhost/web/deviceinfo?&sessionid=$SESSIONID" | grep -o -E "<e2devicename>(.*)</e2devicename>" |sed "s|.*<e2devicename>\(.*\)</e2devicename>.*|\\1|"`
   set -o pipefail
   if [[ -n $SESSIONID ]]; then
-     printf 'Session-ID: %s\n' "$SESSIONID" >&2
+    printf 'Session-ID: %s\n' "$SESSIONID" >&2
   fi
   _boxname=$(refine_boxname "$_boxname")
   [[ -n $(normalize "$_boxname") ]] || return 1
@@ -186,198 +198,238 @@ prompt_boxname() {
   local entered
   while true; do
     if [[ -n $detected ]]; then
-       printf 'Erkannter Boxname: \e[97m%s\e[0m\n' "$detected"
-       printf '%s\n' "Enter übernimmt ihn, oder einen anderen Boxnamen eingeben."
+      printf 'Erkannter Boxname: \e[97m%s\e[0m\n' "$detected"
+      printf '%s\n' "Enter übernimmt ihn, oder einen anderen Boxnamen eingeben. remove deinstalliert, exit beendet."
+    else
+      printf '%s\n' "Boxname eingeben. remove deinstalliert, exit beendet."
     fi
     read -r -p "Boxname: " entered || die "Abgebrochen."
     if [[ -z $entered && -n $detected ]]; then
-       entered=$detected
+      entered=$detected
     fi
     if [[ -n $(normalize "$entered") ]]; then
-       boxname=$entered
-       return 0
+      boxname=$entered
+      return 0
     fi
     printf '%s\n' "Bitte einen Boxnamen eingeben."
   done
 }
 
-# Ohne Rückfragen: Boxname aus Hostname, sonst Webinterface. Installiert wird nur
-# bei genau einem exakten Paket UND einem Modul für Box plus laufenden Kernel.
-auto_select() {
-  local ext=$1 kernel cand q line ko base hits
-  kernel=$(uname -r)
-  for cand in "$(hostname || true)" "$(detect_boxname || true)"; do
-    q=$(normalize "$cand")
-    [[ -n $q ]] || continue
-    collect_matches "$q" "$ext"
-    hits=()
-    for line in ${match_lines[@]+"${match_lines[@]}"}; do
-       [[ $line == 0$'\t'* ]] && hits+=("${line#*$'\t'}")
+show_installed() {
+  local pkg info version status
+  if [[ $(package_order || true) == ipk ]] && command -v opkg >/dev/null 2>&1; then
+    for pkg in kernel-module-dmxcsa dmxcsa; do
+      info=$(opkg status "$pkg" 2>/dev/null || true)
+      version=
+      status=
+      while IFS= read -r line || [[ -n $line ]]; do
+        case $line in
+          Version:*) version=${line#Version:}; version=${version#"${version%%[![:space:]]*}"} ;;
+          Status:*) status=${line#Status:}; status=${status#"${status%%[![:space:]]*}"} ;;
+        esac
+      done <<< "$info"
+      if [[ $status == *" installed" && -n $version ]]; then
+        printf 'Installiert: %s %s\n' "$pkg" "$version"
+      fi
     done
-    [[ ${#hits[@]} -eq 1 ]] || continue
-    for ko in ${ko_names[@]+"${ko_names[@]}"}; do
-       base=${ko#dmxcsa-}
-       base=${base%.ko}
-       if [[ $base == *-"$kernel" && $(normalize "${base%-"$kernel"}") == "$q" ]]; then
-          auto_name=${hits[0]%%$'\t'*}
-          auto_url=${hits[0]#*$'\t'}
-          printf 'Box %s, Kernel %s: %s\n' "$cand" "$kernel" "$auto_name"
-          return 0
-       fi
+    return 0
+  fi
+  if command -v dpkg-query >/dev/null 2>&1; then
+    for pkg in kernel-module-dmxcsa dmxcsa; do
+      status=$(dpkg-query -W -f '${Status}' "$pkg" 2>/dev/null || true)
+      [[ $status == *" installed" ]] || continue
+      version=$(dpkg-query -W -f '${Version}' "$pkg" 2>/dev/null || true)
+      [[ -n $version ]] || continue
+      printf 'Installiert: %s %s\n' "$pkg" "$version"
     done
-    die "Paket für ${cand} gefunden, aber kein Modul für Kernel ${kernel}. Nichts installiert."
-  done
-  die "Box nicht eindeutig erkannt. Bitte dmxcsa ohne --auto starten."
+  fi
+}
+
+remove_packages() {
+  local prefer
+  prefer=$(package_order || true)
+  if [[ $prefer == ipk ]]; then
+    command -v opkg >/dev/null 2>&1 || die "opkg wurde nicht gefunden."
+    printf 'Entferne mit opkg ...\n'
+    if [[ ${DMXCSA_DRY_RUN:-} == 1 ]]; then
+      printf 'DRY-RUN: opkg remove dmxcsa kernel-module-dmxcsa\n'
+      return 0
+    fi
+    run_install opkg remove dmxcsa kernel-module-dmxcsa
+  else
+    command -v dpkg >/dev/null 2>&1 || die "dpkg wurde nicht gefunden."
+    printf 'Entferne mit dpkg ...\n'
+    if [[ ${DMXCSA_DRY_RUN:-} == 1 ]]; then
+      printf 'DRY-RUN: dpkg --remove dmxcsa kernel-module-dmxcsa\n'
+      return 0
+    fi
+    run_install dpkg --remove dmxcsa kernel-module-dmxcsa
+  fi
+  printf '%s\n' "Fertig."
 }
 
 run_install() {
   if [[ $(id -u) -eq 0 ]]; then
-     "$@"
+    "$@"
   elif command -v sudo >/dev/null 2>&1; then
-     sudo "$@"
+    sudo "$@"
   else
-     die "Bitte als root starten."
+    die "Bitte als root starten."
   fi
 }
 
 main() {
-local forced= ext boxname query_norm json sorted_count
-forced=
-local auto=
-while [[ $# -gt 0 ]]; do
-  case $1 in
-     --ipk) forced=ipk ;;
-     --deb) forced=deb ;;
-     --auto) auto=1 ;;
-     -h|--help) usage; exit 0 ;;
-     *) die "Unbekannte Option: $1 (siehe --help)" ;;
-  esac
-  shift
-done
+  local forced= prefer= allowed= boxname query_norm json sorted_count do_remove=0
+  forced=
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      --ipk) forced=ipk ;;
+      --deb) forced=deb ;;
+      --remove) do_remove=1 ;;
+      -h|--help) usage; exit 0 ;;
+      *) die "Unbekannte Option: $1 (siehe --help)" ;;
+    esac
+    shift
+  done
 
-if [[ -n $forced ]]; then
-   ext=$forced
-else
-   ext=$(detect_ext) || die "Weder opkg noch dpkg gefunden."
-fi
+  show_installed
+  if [[ $do_remove -eq 1 ]]; then
+    remove_packages
+    exit 0
+  fi
 
-local detected=
-if [[ -z $auto ]]; then
-   detected=$(detect_boxname || true)
-   prompt_boxname "$detected"
-fi
+  prefer=$(package_order || true)
+  if [[ -n $forced ]]; then
+    allowed=$forced
+    prefer=$forced
+  else
+    allowed="deb ipk"
+    [[ -n $prefer ]] || prefer=deb
+  fi
 
-json=$(mktemp)
-trap 'rm -f "$json"' RETURN
-printf '%s\n' "Suche im aktuellen Release ..."
-http_get "$API_URL" "$json"
-load_release "$json"
-rm -f "$json"
-trap - RETURN
+  local detected=
+  detected=$(detect_boxname || true)
+  prompt_boxname "$detected"
+  if [[ $(normalize "$boxname") == exit ]]; then
+    printf '%s\n' "Beendet."
+    exit 0
+  fi
+  if [[ $(normalize "$boxname") == remove ]]; then
+    remove_packages
+    exit 0
+  fi
 
-local sorted=() line name url choice n picked=
-local -a shown_names=() shown_urls=()
-if [[ -n $auto ]]; then
-   auto_select "$ext"
-   shown_names=("$auto_name")
-   shown_urls=("$auto_url")
-   picked=1
-fi
-while [[ -z $picked ]]; do
-   query_norm=$(normalize "$boxname")
-   collect_matches "$query_norm" "$ext"
-   if [[ ${#match_lines[@]} -eq 0 ]]; then
-      printf 'Keine .%s-Pakete für "%s" im Release %s.\n' "$ext" "$boxname" "$tag"
+  json=$(mktemp)
+  trap 'rm -f "$json"' RETURN
+  printf '%s\n' "Suche im aktuellen Release ..."
+  http_get "$API_URL" "$json"
+  load_release "$json"
+  rm -f "$json"
+  trap - RETURN
+
+  local sorted=() line name url choice n picked=
+  local -a shown_names=() shown_urls=()
+  while [[ -z $picked ]]; do
+    query_norm=$(normalize "$boxname")
+    collect_matches "$query_norm" "$allowed" "$prefer"
+    if [[ ${#match_lines[@]} -eq 0 ]]; then
+      printf 'Keine Pakete für "%s" im Release %s.\n' "$boxname" "$tag"
       printf '%s\n' "Anderen Boxnamen eingeben."
       prompt_boxname ""
       continue
-   fi
+    fi
 
-  sorted=()
-  while IFS= read -r line; do
-    [[ -n $line ]] || continue
-    sorted+=("$line")
-  done < <(printf '%s\n' "${match_lines[@]}" | LC_ALL=C sort)
-  sorted_count=${#sorted[@]}
+    sorted=()
+    while IFS= read -r line; do
+      [[ -n $line ]] || continue
+      sorted+=("$line")
+    done < <(printf '%s\n' "${match_lines[@]}" | LC_ALL=C sort)
+    sorted_count=${#sorted[@]}
 
-  local manager=opkg
-  [[ $ext == deb ]] && manager=dpkg
-  printf 'Release %s, %d Treffer (.%s, %s):\n' "$tag" "$sorted_count" "$ext" "$manager"
+    printf 'Release %s, %d Treffer:\n' "$tag" "$sorted_count"
 
-  shown_names=()
-  shown_urls=()
-  n=1
-  for line in "${sorted[@]}"; do
+    shown_names=()
+    shown_urls=()
+    n=1
+    for line in "${sorted[@]}"; do
     name=${line#*$'\t'}
+    name=${name#*$'\t'}
     url=${name#*$'\t'}
     name=${name%%$'\t'*}
-    shown_names+=("$name")
-    shown_urls+=("$url")
-        printf ' %d) %s\n' "$n" "$name"
-        n=$((n + 1))
-      done
-      printf '%s\n' "Statt der Nummer kann ein anderer Boxname eingegeben werden."
+      shown_names+=("$name")
+      shown_urls+=("$url")
+      printf '  %d) %s\n' "$n" "$name"
+      n=$((n + 1))
+    done
+    printf '%s\n' "Statt der Nummer kann ein anderer Boxname eingegeben werden."
 
     while true; do
-       read -r -p "Nummer: " choice || die "Abgebrochen."
-       if [[ $choice == [Qq] ]]; then
-          printf '%s\n' "Abgebrochen."
-          exit 0
-       fi
-       if [[ $choice =~ ^[0-9]+$ ]]; then
-          if (( choice >= 1 && choice <= sorted_count )); then
-             picked=$choice
-             break
-          fi
-          printf 'Bitte eine Nummer von 1 bis %d eingeben, oder einen anderen Boxnamen.\n' "$sorted_count"
-          continue
-       fi
-       if [[ -n $(normalize "$choice") ]]; then
-          boxname=$choice
+      read -r -p "Nummer: " choice || die "Abgebrochen."
+      if [[ $choice == [Qq] ]]; then
+        printf '%s\n' "Abgebrochen."
+        exit 0
+      fi
+      if [[ $choice =~ ^[0-9]+$ ]]; then
+        if (( choice >= 1 && choice <= sorted_count )); then
+          picked=$choice
           break
-       fi
-       printf '%s\n' "Bitte eine Nummer oder einen Boxnamen eingeben."
+        fi
+        printf 'Bitte eine Nummer von 1 bis %d eingeben, oder einen anderen Boxnamen.\n' "$sorted_count"
+        continue
+      fi
+      if [[ $(normalize "$choice") == exit ]]; then
+        printf '%s\n' "Beendet."
+        exit 0
+      fi
+      if [[ $(normalize "$choice") == remove ]]; then
+        remove_packages
+        exit 0
+      fi
+      if [[ -n $(normalize "$choice") ]]; then
+        boxname=$choice
+        break
+      fi
+      printf '%s\n' "Bitte eine Nummer oder einen Boxnamen eingeben."
     done
   done
 
-    name=${shown_names[$((picked - 1))]}
-    url=${shown_urls[$((picked - 1))]}
+  name=${shown_names[$((picked - 1))]}
+  url=${shown_urls[$((picked - 1))]}
 
-    local dest
-    workdir=$(mktemp -d "${TMPDIR:-/tmp}/dmxcsa.XXXXXX")
-    dest="${workdir}/${name}"
+  local dest
+  workdir=$(mktemp -d "${TMPDIR:-/tmp}/dmxcsa.XXXXXX")
+  dest="${workdir}/${name}"
 
-    printf 'Lade %s herunter ...\n' "$name"
-    http_get "$url" "$dest"
+  printf 'Lade %s herunter ...\n' "$name"
+  http_get "$url" "$dest"
 
-    # DMXCSA_DRY_RUN=1 lädt das Paket und zeigt den Installationsbefehl, ohne ihn auszuführen.
-    if [[ ${DMXCSA_DRY_RUN:-} == 1 ]]; then
-       if [[ $ext == ipk ]]; then
-          printf 'DRY-RUN: opkg install --force-reinstall %s\n' "$dest"
-       else
-          printf 'DRY-RUN: dpkg -i %s\n' "$dest"
-       fi
-       exit 0
-    fi
-
-    if [[ $ext == ipk ]]; then
-       command -v opkg >/dev/null 2>&1 || die "opkg wurde nicht gefunden."
-       printf 'Installiere mit opkg ...\n'
-       # Feed Pakete vertragen sich nicht mit dem GitHub Paket: erst jetzt entfernen,
-       # nachdem der Download geklappt hat
-       local p
-       for p in dmxcsa "kernel-module-dmxcsa-$(uname -r)"; do
-         if [[ -n $(opkg list-installed "$p") ]]; then run_install opkg remove "$p"; fi
-       done
-       run_install opkg install --force-reinstall "$dest"
-    else
-       command -v dpkg >/dev/null 2>&1 || die "dpkg wurde nicht gefunden."
-       printf 'Installiere mit dpkg ...\n'
-       run_install dpkg -i "$dest"
-    fi
-    printf '%s\n' "Fertig."
+  # DMXCSA_DRY_RUN=1 lädt das Paket und zeigt den Installationsbefehl, ohne ihn auszuführen.
+  case $name in
+    *.ipk)
+      if [[ ${DMXCSA_DRY_RUN:-} == 1 ]]; then
+        printf 'DRY-RUN: opkg install --force-reinstall %s\n' "$dest"
+        exit 0
+      fi
+      command -v opkg >/dev/null 2>&1 || die "opkg wurde nicht gefunden."
+      printf 'Installiere mit opkg ...\n'
+      run_install opkg install --force-reinstall "$dest"
+      ;;
+    *.deb)
+      if [[ ${DMXCSA_DRY_RUN:-} == 1 ]]; then
+        printf 'DRY-RUN: dpkg -i %s\n' "$dest"
+        exit 0
+      fi
+      command -v dpkg >/dev/null 2>&1 || die "dpkg wurde nicht gefunden."
+      printf 'Installiere mit dpkg ...\n'
+      run_install dpkg -i "$dest"
+      ;;
+    *)
+      die "Unbekanntes Paketformat: $name"
+      ;;
+  esac
+  printf '%s\n' "Fertig."
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
-   main "$@"
+  main "$@"
 fi

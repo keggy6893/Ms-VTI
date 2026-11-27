@@ -54,7 +54,7 @@ installiere() {
   quelle=
   if ist_atv && PATH="$stub:$PATH" sh /usr/lib/dmxcsa-installer/feed.sh >> "$LOG" 2>&1; then
     quelle=feed
-  elif PATH="$stub:$PATH" /usr/bin/dmxcsa --auto >> "$LOG" 2>&1; then
+  elif PATH="$stub:$PATH" /usr/lib/dmxcsa-installer/dmxcsa-auto --auto >> "$LOG" 2>&1; then
     quelle=github
   fi
   rm -rf "$stub"

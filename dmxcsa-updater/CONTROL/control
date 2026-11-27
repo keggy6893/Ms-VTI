@@ -1,5 +1,5 @@
 Package: dmxcsa-updater
-Version: 1.0.0
+Version: 1.0.1
 Description: dmxcsa-Updater - haelt dmxcsa automatisch aktuell (OSCam bleibt unangetastet)
  Prueft nachts (cron) und beim Start auf neue dmxcsa-Versionen (openATV-Feed oder GitHub
  oe-alliance-kernels/dmxcsa-modules) und installiert sie. Fehlt das Modul, wird es installiert.

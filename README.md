@@ -2,10 +2,10 @@
 
 Für **VTI, OpenATV, OpenPLi und Egami** (ARM und MIPS). Kern: OSCam-Installationsassistent (keggy6893).
 
-**Download:** https://github.com/keggy6893/Ms-VTI/raw/main/release/enigma2-plugin-extensions-ms_1.0.0_all.ipk
+**Download:** https://github.com/keggy6893/Ms-VTI/raw/main/release/enigma2-plugin-extensions-ms_1.0.1_all.ipk
 
 ```
-wget -O /tmp/ms.ipk https://github.com/keggy6893/Ms-VTI/raw/main/release/enigma2-plugin-extensions-ms_1.0.0_all.ipk && opkg update && opkg install /tmp/ms.ipk
+wget -O /tmp/ms.ipk https://github.com/keggy6893/Ms-VTI/raw/main/release/enigma2-plugin-extensions-ms_1.0.1_all.ipk && opkg update && opkg install /tmp/ms.ipk
 ```
 Danach nichts drücken: Ms richtet alles im Hintergrund ein (2–5 Minuten) und startet die Box für dmxcsa neu.
 Status und Protokoll: **Plugins → Ms**.
@@ -23,13 +23,16 @@ Status und Protokoll: **Plugins → Ms**.
 Für alle, die **nur** dmxcsa automatisch aktualisieren wollen. OSCam, Config und Cam werden nicht angefasst.
 
 ```
-wget -O /tmp/dmxup.ipk https://github.com/keggy6893/Ms-VTI/raw/main/release/dmxcsa-updater_1.0.0_all.ipk && opkg update && opkg install /tmp/dmxup.ipk
+wget -O /tmp/dmxup.ipk https://github.com/keggy6893/Ms-VTI/raw/main/release/dmxcsa-updater_1.0.1_all.ipk && opkg update && opkg install /tmp/dmxup.ipk
 ```
 - prüft nachts (Cron) und beim Start, installiert neue dmxcsa-Versionen (openATV-Feed oder GitHub)
 - fehlt das Modul (z. B. nach Kernel-Update), wird es installiert
 - Neustart nachts nur im Standby ohne Aufnahme, sonst Hinweis am TV
 - ersetzt den dmxcsa-installer 1.0.11 (das Modul bleibt), nicht zusammen mit Ms (Ms enthält den Updater schon)
 - Protokoll: `/etc/dmxcsa-updater/update.log`
+
+## dmxcsa per Hand (in Ms und Updater enthalten)
+`dmxcsa` per SSH: Box wählen und installieren, `dmxcsa --remove` deinstalliert, zeigt die installierte Version, `.ipk` und `.deb`.
 
 ## Ordner
 - `release/` – ipk, `oscam-arm`, `oscam-mips`, `SHA256SUMS`, `manifest.json`

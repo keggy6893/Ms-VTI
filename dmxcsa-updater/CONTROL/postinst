@@ -1,6 +1,6 @@
 #!/bin/sh
 [ -n "$D" ] && exit 0
-chmod 755 /usr/bin/dmxcsa /usr/bin/dmxcsa-update /etc/init.d/dmxcsa-depmod /etc/init.d/dmxcsa-meldung /etc/init.d/dmxcsa-updater 2>/dev/null
+chmod 755 /usr/bin/dmxcsa /usr/bin/dmxcsa-update /usr/lib/dmxcsa-installer/dmxcsa-auto /usr/lib/dmxcsa-installer/feed.sh /etc/init.d/dmxcsa-depmod /etc/init.d/dmxcsa-meldung /etc/init.d/dmxcsa-updater 2>/dev/null
 mkdir -p /etc/dmxcsa-updater
 rc_add() { # name nummer S|D
   if command -v update-rc.d >/dev/null 2>&1; then

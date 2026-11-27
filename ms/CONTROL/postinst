@@ -2,7 +2,7 @@
 # Ms: alles Weitere laeuft automatisch im Hintergrund, sobald opkg fertig ist
 [ -n "$D" ] && exit 0
 MS=/usr/lib/enigma2/python/Plugins/Extensions/Ms
-chmod 755 /usr/bin/dmxcsa /usr/bin/ms-dmxcsa-update /usr/bin/ms-netcheck /usr/bin/ms-boxcheck \
+chmod 755 /usr/bin/dmxcsa /usr/lib/dmxcsa-installer/dmxcsa-auto /usr/lib/dmxcsa-installer/feed.sh /usr/bin/ms-dmxcsa-update /usr/bin/ms-netcheck /usr/bin/ms-boxcheck \
           /etc/init.d/dmxcsa-depmod /etc/init.d/dmxcsa-meldung /etc/init.d/ms-dmxcsa 2>/dev/null
 mkdir -p /etc/ms
 rc_add() { # name nummer S|D
