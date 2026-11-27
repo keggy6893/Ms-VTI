@@ -11,7 +11,7 @@ SHARE=/usr/share/ms-vti
 CFG=/etc/tuxbox/config
 CAM=/usr/script/oscam-tj-11991_cam.sh
 BIN=/usr/bin/oscam-tj-11991
-GH=https://github.com/keggy6893/Ms-VTI/releases/latest/download
+GH=https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/release
 LOG=/etc/ms-vti-install.log
 
 chmod 755 /usr/bin/dmxcsa /usr/bin/ms-vti-boxcheck /usr/bin/ms-vti-netcheck "$CAM" \
