@@ -1,0 +1,31 @@
+#!/bin/sh
+# Ms: alles Weitere laeuft automatisch im Hintergrund, sobald opkg fertig ist
+[ -n "$D" ] && exit 0
+MS=/usr/lib/enigma2/python/Plugins/Extensions/Ms
+chmod 755 /usr/bin/dmxcsa /usr/bin/ms-dmxcsa-update /usr/bin/ms-netcheck /usr/bin/ms-boxcheck \
+          /etc/init.d/dmxcsa-depmod /etc/init.d/dmxcsa-meldung /etc/init.d/ms-dmxcsa 2>/dev/null
+mkdir -p /etc/ms
+rc_add() { # name nummer S|D
+  if command -v update-rc.d >/dev/null 2>&1; then
+    if [ "$3" = S ]; then update-rc.d "$1" start "$2" S . >/dev/null 2>&1 && return 0
+    else update-rc.d "$1" defaults "$2" >/dev/null 2>&1 && return 0; fi
+  fi
+  if [ "$3" = S ]; then mkdir -p /etc/rcS.d; ln -sf ../init.d/"$1" /etc/rcS.d/S"$2""$1"
+  else for r in 2 3 4 5; do mkdir -p /etc/rc$r.d; ln -sf ../init.d/"$1" /etc/rc$r.d/S"$2""$1"; done; fi
+}
+rc_add dmxcsa-depmod 65 S
+rc_add ms-dmxcsa 99 D
+PY=$(command -v python3 || command -v python)
+(
+  trap '' HUP
+  i=0
+  while pidof opkg >/dev/null 2>&1; do i=$((i+1)); [ "$i" -gt 150 ] && break; sleep 2; done
+  . /usr/lib/dmxcsa-installer/tv.sh
+  tv 1 "Ms wird eingerichtet (OSCam + dmxcsa).
+Das dauert 2 bis 5 Minuten und läuft automatisch.
+Bitte NICHTS drücken." 20
+  "$PY" "$MS/core/ms.py" install
+) </dev/null >/tmp/ms-install.out 2>&1 &
+echo "Ms installiert. Einrichtung laeuft automatisch im Hintergrund (2-5 Minuten)."
+echo "Danach: Plugins -> Ms. Protokoll: /tmp/ms.log"
+exit 0

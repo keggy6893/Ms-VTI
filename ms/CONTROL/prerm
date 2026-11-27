@@ -1,0 +1,12 @@
+#!/bin/sh
+[ -n "$D" ] && exit 0
+[ "$1" = remove ] || exit 0
+MS=/usr/lib/enigma2/python/Plugins/Extensions/Ms
+PY=$(command -v python3 || command -v python)
+"$PY" "$MS/core/cli.py" uninstall >/dev/null 2>&1
+# VTI: unseren Eintrag als aktive Cam entfernen
+case "$(readlink /etc/init.d/current_cam.sh 2>/dev/null)" in
+  /usr/script/oscam_cam.sh|/usr/script/oscam_sr_cam.sh) rm -f /etc/init.d/current_cam.sh ;;
+esac
+/usr/bin/ms-dmxcsa-update --remove-cron >/dev/null 2>&1
+exit 0

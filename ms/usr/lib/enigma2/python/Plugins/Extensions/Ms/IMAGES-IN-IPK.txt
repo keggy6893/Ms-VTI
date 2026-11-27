@@ -1,0 +1,1 @@
+Grafiken (images/) sind in der ipk enthalten.

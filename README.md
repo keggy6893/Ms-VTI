@@ -1,23 +1,28 @@
-# Ms VTI
+# Ms – OSCam + dmxcsa (automatisch)
 
-OSCam 2 rev 11991 + dmxcsa für alle VU+ Boxen (ARM und MIPS) unter VTI.
+Für **VTI, OpenATV, OpenPLi und Egami** (ARM und MIPS). Kern: OSCam-Installationsassistent (keggy6893).
 
-**Download ipk:** https://github.com/keggy6893/Ms-VTI/raw/main/release/enigma2-plugin-cams-ms-vti_11991-1_all.ipk
+**Download:** https://github.com/keggy6893/Ms-VTI/raw/main/release/enigma2-plugin-extensions-ms_1.0.0_all.ipk
 
-Die ipk `enigma2-plugin-cams-ms-vti_11991-1_all.ipk` erkennt Box, CPU, Kernel und Netzwerk selbst,
-lädt die passende OSCam aus dem Ordner `release/` dieses Repos (mit Prüfsumme) oder nimmt die
-eingebaute, setzt OSCam als aktive Cam und installiert dmxcsa automatisch.
+```
+wget -O /tmp/ms.ipk https://github.com/keggy6893/Ms-VTI/raw/main/release/enigma2-plugin-extensions-ms_1.0.0_all.ipk && opkg update && opkg install /tmp/ms.ipk
+```
+Danach nichts drücken: Ms richtet alles im Hintergrund ein (2–5 Minuten) und startet die Box für dmxcsa neu.
+Status und Protokoll: **Plugins → Ms**.
 
-## Dateien im Ordner release/
-- `oscam-arm`  – OSCam 11991 für VU+ 4K (ARM)
-- `oscam-mips` – OSCam 11991 für VU+ MIPS (statisch)
-- `SHA256SUMS` – Prüfsummen, die Box installiert nur bei passender Summe
-- `enigma2-plugin-cams-ms-vti_11991-1_all.ipk`
+## Was Ms automatisch macht
+- erkennt Receiver, Image, CPU, Kernel und Netzwerk (DNS wird nur repariert, wenn keiner geht)
+- sichert die vorhandene OSCam-Config – sie bleibt erhalten
+- OSCam: VTI aus `release/` dieses Repos (Prüfsumme), OpenATV/OpenPLi/Egami aus dem OE-Alliance-Softcam-Feed
+- `oscam.user`: `dvbapiau` mit `au = 1`, Gruppen 1–9 · `oscam.conf`: `extended_cw_api = 1`, StreamRelay aus
+- OSCam wird aktive Cam und startet bei jedem Boot
+- dmxcsa: Installation (openATV-Feed, sonst GitHub) und **Auto-Update** per Cron (nachts) und beim Boot;
+  neues Modul wird beim nächsten Neustart aktiv, nachts im Standby automatisch
 
-## Update von OSCam
-Im Ordner `release/` `oscam-arm` / `oscam-mips` ersetzen und `SHA256SUMS` neu erzeugen (`sha256sum oscam-arm oscam-mips > SHA256SUMS`).
-Wer die ipk neu installiert, bekommt automatisch die neue OSCam.
+## Ordner
+- `release/` – ipk, `oscam-arm`, `oscam-mips`, `SHA256SUMS`, `manifest.json`
+- `ms/` – Quellen der Ms-ipk
+- `src/` – ältere Testversion „Ms VTI“ (nur VTI)
 
 ## Lizenz
-OSCam ist GPLv3. Quellcode: https://git.streamboard.tv/common/oscam
-dmxcsa: https://github.com/oe-alliance-kernels/dmxcsa-modules
+OSCam: GPLv3, https://git.streamboard.tv/common/oscam · dmxcsa: https://github.com/oe-alliance-kernels/dmxcsa-modules

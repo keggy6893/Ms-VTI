@@ -1,0 +1,10 @@
+#!/bin/sh
+# Config (/etc/tuxbox/config...), Sicherungen und das dmxcsa-Modul bleiben erhalten.
+# Modul entfernen: opkg remove kernel-module-dmxcsa
+[ "$1" = remove ] && {
+  for n in dmxcsa-depmod dmxcsa-meldung ms-dmxcsa; do update-rc.d -f $n remove >/dev/null 2>&1; done
+  rm -f /etc/rcS.d/S65dmxcsa-depmod /etc/rc*.d/S99dmxcsa-meldung /etc/rc*.d/S99ms-dmxcsa
+  rm -f /etc/dmxcsa-pruefen
+  rm -rf /tmp/ms
+}
+exit 0

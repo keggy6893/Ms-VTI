@@ -1,0 +1,16 @@
+Package: enigma2-plugin-extensions-ms
+Version: 1.0.0
+Description: Ms - OSCam + dmxcsa automatisch fuer VTI, OpenATV, OpenPLi, Egami
+ Erkennt Receiver, Image und Netzwerk selbst. OSCam: VTI von GitHub keggy6893/Ms-VTI,
+ OE-Alliance-Images aus dem OE-A-Softcam-Feed. Vorhandene Config bleibt.
+ dmxcsa wird installiert und per Cron automatisch aktualisiert.
+ Kern: OSCam-Installationsassistent (keggy6893).
+Section: extra
+Priority: optional
+Maintainer: keggy6893
+License: GPLv3
+Homepage: https://github.com/keggy6893/Ms-VTI
+Architecture: all
+Depends: bash, curl
+Conflicts: enigma2-plugin-cams-ms-vti, enigma2-plugin-cams-oscam-dmxcsa-vti, dmxcsa-installer
+Replaces: enigma2-plugin-cams-ms-vti, enigma2-plugin-cams-oscam-dmxcsa-vti, dmxcsa-installer

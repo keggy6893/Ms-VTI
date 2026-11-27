@@ -1,0 +1,9 @@
+{
+  "custom_manifest_url": "https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/release/manifest.json",
+  "oea_mirror": "https://raw.githubusercontent.com/SusanOV/softcamfeed/main/oea/",
+  "ffr_base": "https://friendsforroland.github.io/oscam/",
+  "prefer_emu": false,
+  "webif_port": 8888,
+  "streamrelay_port": 17999,
+  "mode": "dmxcsa"
+}

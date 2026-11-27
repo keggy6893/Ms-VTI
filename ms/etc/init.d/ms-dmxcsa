@@ -1,0 +1,16 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          ms-dmxcsa
+# Required-Start:    $network
+# Default-Start:     2 3 4 5
+# Default-Stop:
+# Short-Description: Ms: dmxcsa beim Start pruefen und aktuell halten
+### END INIT INFO
+[ "$1" = start ] || exit 0
+(
+  sleep 120
+  /usr/bin/ms-dmxcsa-update --boot
+  # Ohne cron: selbst alle 24 Stunden pruefen
+  grep -q '^CRON=loop' /etc/ms/dmxcsa.state 2>/dev/null && exec /usr/bin/ms-dmxcsa-update --loop
+) </dev/null >/dev/null 2>&1 &
+exit 0
