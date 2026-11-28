@@ -3,13 +3,19 @@
 #   tvzu                   offene Meldung schliessen (Taste Exit)
 #   neustart               Box neu starten (Webif, sonst reboot)
 
-# Text fuer die URL kodieren (jedes Byte als %XX, auch Umlaute/Zeilenumbrueche)
+# Text fuer die URL kodieren (jedes Byte als %XX, auch Umlaute/Zeilenumbrueche).
+# Mehrere Wege, weil das od von BusyBox je nach Image stark abgespeckt ist (z. B. VTI: kein -A/-t).
 urlenc() {
-  if command -v od >/dev/null 2>&1; then
-    printf '%s' "$1" | od -An -tx1 -v | tr -d ' \n' | sed 's/\(..\)/%\1/g'
-  else
-    printf '%s' "$1" | hexdump -v -e '/1 "%%%02x"'
+  h=$(printf '%s' "$1" | od -An -tx1 -v 2>/dev/null | tr -d ' \n')
+  if [ -z "$h" ]; then
+    # abgespecktes od: nur -b (oktal) -> selbst in hex umrechnen
+    h=$(printf '%s' "$1" | od -b -v 2>/dev/null | awk '{ for (i = 2; i <= NF; i++) { o = $i; d = 0
+         for (j = 1; j <= length(o); j++) d = d * 8 + substr(o, j, 1); printf "%02x", d } }')
   fi
+  if [ -z "$h" ] && command -v hexdump >/dev/null 2>&1; then
+    h=$(printf '%s' "$1" | hexdump -v -e '/1 "%02x"')
+  fi
+  printf '%s' "$h" | sed 's/\(..\)/%\1/g'
 }
 
 _webif() { wget -q -T 10 -O - "http://127.0.0.1/web/$1" 2>/dev/null; }

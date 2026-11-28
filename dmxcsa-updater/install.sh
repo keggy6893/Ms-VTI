@@ -9,7 +9,7 @@
 # Haelt dmxcsa automatisch aktuell (stuendlich + beim Start). OSCam wird nicht angefasst.
 # Alles steht in main(): so wird das ganze Skript gelesen, bevor etwas laeuft (wichtig bei "| sh").
 
-VERSION=1.0.3
+VERSION=1.0.4
 BASE=${DMXUP_BASE:-https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/dmxcsa-updater}
 # Ersatzquelle (anderes Netz), falls einzelne GitHub-Adressen nicht antworten
 CDN=${DMXUP_CDN:-https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@main/dmxcsa-updater}
@@ -78,7 +78,7 @@ alte_pakete_weg() {
 entfernen() {
   echo ""; echo "  dmxcsa-Updater wird entfernt ..."
   [ -x /usr/bin/dmxcsa-update ] && /usr/bin/dmxcsa-update --remove-cron >/dev/null 2>&1
-  pkill -f "dmxcsa-update --loop" 2>/dev/null
+  [ -x /etc/init.d/dmxcsa-updater ] && /etc/init.d/dmxcsa-updater stop
   rc_del dmxcsa-updater
   rc_del dmxcsa-meldung
   rm -f /usr/bin/dmxcsa-update /etc/init.d/dmxcsa-updater /etc/dmxcsa-pruefen
@@ -141,6 +141,12 @@ main() {
   rc_add dmxcsa-depmod 65 S
   rc_add dmxcsa-updater 99 D
   /usr/bin/dmxcsa-update --setup-cron </dev/null 2>/dev/null | sed 's/^/  /'
+
+  # Ohne cron: Stunden-Schleife sofort starten (erste Schleifen-Pruefung in 1 Stunde)
+  if grep -q '^CRON=loop' /etc/dmxcsa-updater/state 2>/dev/null; then
+    /etc/init.d/dmxcsa-updater loop
+    say "Stuendliche Pruefung gestartet (ohne cron)"
+  fi
 
   # Erste Pruefung im Hintergrund (Ergebnis als Meldung am Fernseher)
   ( trap '' HUP; /usr/bin/dmxcsa-update --first ) </dev/null >/tmp/dmxcsa-updater.out 2>&1 &

@@ -6,10 +6,22 @@
 # Default-Stop:
 # Short-Description: dmxcsa beim Start pruefen und aktuell halten
 ### END INIT INFO
-[ "$1" = start ] || exit 0
-(
-  sleep 120
-  /usr/bin/dmxcsa-update --boot
-  grep -q '^CRON=loop' /etc/dmxcsa-updater/state 2>/dev/null && exec /usr/bin/dmxcsa-update --loop
-) </dev/null >/dev/null 2>&1 &
+PID=/var/run/dmxcsa-updater.pid
+stop() { [ -f "$PID" ] && kill "$(cat "$PID")" 2>/dev/null; rm -f "$PID"; }
+case "$1" in
+  start)   # beim Boot: nach 2 Minuten pruefen, ohne cron danach jede Stunde
+    stop   # nie zwei Schleifen
+    sh -c 'echo $$ > /var/run/dmxcsa-updater.pid
+           sleep 120
+           /usr/bin/dmxcsa-update --boot
+           grep -q "^CRON=loop" /etc/dmxcsa-updater/state 2>/dev/null && exec /usr/bin/dmxcsa-update --loop
+           rm -f /var/run/dmxcsa-updater.pid' </dev/null >/dev/null 2>&1 &
+    ;;
+  loop)    # nur die Stunden-Schleife (nach der Installation, ohne cron)
+    stop
+    sh -c 'echo $$ > /var/run/dmxcsa-updater.pid
+           exec /usr/bin/dmxcsa-update --loop' </dev/null >/dev/null 2>&1 &
+    ;;
+  stop) stop ;;
+esac
 exit 0
