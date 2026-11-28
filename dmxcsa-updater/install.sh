@@ -9,7 +9,7 @@
 # Haelt dmxcsa automatisch aktuell (stuendlich + beim Start). OSCam wird nicht angefasst.
 # Diese Datei ist automatisch erzeugt (gen_install.py) - alle Programmdateien stehen unten in schreibe_dateien().
 
-VERSION=1.0.13
+VERSION=1.0.14
 FILES="usr/bin/dmxcsa-update usr/bin/dmxcsa usr/lib/dmxcsa-installer/dmxcsa-auto usr/lib/dmxcsa-installer/feed.sh usr/lib/dmxcsa-installer/tv.sh etc/init.d/dmxcsa-updater etc/init.d/dmxcsa-depmod etc/init.d/dmxcsa-meldung usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/__init__.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py lib/systemd/system/dmxcsa-updater.service"
 ROOT=${DMXUP_ROOT:-}
 
@@ -61,7 +61,7 @@ schreibe_dateien() { # zielverzeichnis
   mkdir -p "$1/usr/bin"
   cat > "$1/usr/bin/dmxcsa-update" <<'MS_DATEI_ENDE_1'
 #!/bin/sh
-# dmxcsa-Updater 1.0.13: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
+# dmxcsa-Updater 1.0.14: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
 # Braucht nur wget (kein curl).
 #   --first       direkt nach der ipk-Installation (installiert ggf. + Neustart wie das Original)
 #   --install     nur installieren, kein Neustart
@@ -401,12 +401,24 @@ remove_cron() {
 
 # Nur LESEN: steht extended_cw_api = 1 in der oscam.conf? (es wird nichts geaendert)
 ecw_hinweis() {
-  for c in $(find /etc/tuxbox/config /etc/tuxbox/config/oscam /usr/keys /etc/oscam -maxdepth 1 -name oscam.conf 2>/dev/null); do
+  # 1. Config-Ordner der laufenden OSCam (-c / --config-dir), 2. uebliche Ordner
+  dirs=""
+  for pd in /proc/[0-9]*; do
+    case "$(cat "$pd/comm" 2>/dev/null)" in *oscam*|*ncam*) ;; *) continue ;; esac
+    d=$(tr '\0' '\n' < "$pd/cmdline" 2>/dev/null | awk 'n { print; exit } /^(-c|--config-dir)$/ { n = 1 } /^--config-dir=/ { sub(/^[^=]*=/, ""); print; exit }')
+    [ -n "$d" ] && dirs="$dirs $d"
+  done
+  dirs="$dirs /etc/tuxbox/config /etc/tuxbox/config/oscam /etc/tuxbox/config/oscam-emu /var/tuxbox/config /var/tuxbox/config/oscam /usr/keys /var/keys /etc/oscam /usr/local/etc /var/etc"
+  gefunden=0
+  for d in $dirs; do
+    c="$d/oscam.conf"; [ -f "$c" ] || continue
+    gefunden=1
     awk '{ sub(/\r$/, "") }
          /^[ \t]*\[/ { d = ($0 ~ /^[ \t]*\[dvbapi\]/) }
          d && /^[ \t]*extended_cw_api[ \t]*=/ { v = $0; sub(/^[^=]*=[ \t]*/, "", v); sub(/[ \t]*(#.*)?$/, "", v) }
          END { exit (v == "1") ? 0 : 1 }' "$c" && return 0
   done
+  [ "$gefunden" = 1 ] || return 0   # keine oscam.conf gefunden: kein Hinweis
   printf '\n\nHinweis: In oscam.conf fehlt unter [dvbapi]:\nextended_cw_api = 1'
 }
 
@@ -1837,7 +1849,7 @@ WantedBy=multi-user.target
 MS_DATEI_ENDE_11
 }
 
-SUMMEN='aa2401b8175d2caa74f097291688c7d9775915817e88bcfdae40d39c45da5bfc  usr/bin/dmxcsa-update
+SUMMEN='34908e7c099e1221837cb0ed561d82018974b00c47c2039e7b30678c9fe7402a  usr/bin/dmxcsa-update
 aec3fe35499705483b1060b89a98acee555e81dd8d8861154c6be18ca1449ddc  usr/bin/dmxcsa
 ea52a3c2953b7e911fd0c7179f78dbfa083760f109c04d9df5c6282bb3558241  usr/lib/dmxcsa-installer/dmxcsa-auto
 ca7d0300dcd8b7e439282f1d30b92e90224f5167d7dd01434dc76017e35b34d5  usr/lib/dmxcsa-installer/feed.sh

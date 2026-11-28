@@ -1,5 +1,5 @@
 #!/bin/sh
-# dmxcsa-Updater 1.0.13: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
+# dmxcsa-Updater 1.0.14: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
 # Braucht nur wget (kein curl).
 #   --first       direkt nach der ipk-Installation (installiert ggf. + Neustart wie das Original)
 #   --install     nur installieren, kein Neustart
@@ -339,12 +339,24 @@ remove_cron() {
 
 # Nur LESEN: steht extended_cw_api = 1 in der oscam.conf? (es wird nichts geaendert)
 ecw_hinweis() {
-  for c in $(find /etc/tuxbox/config /etc/tuxbox/config/oscam /usr/keys /etc/oscam -maxdepth 1 -name oscam.conf 2>/dev/null); do
+  # 1. Config-Ordner der laufenden OSCam (-c / --config-dir), 2. uebliche Ordner
+  dirs=""
+  for pd in /proc/[0-9]*; do
+    case "$(cat "$pd/comm" 2>/dev/null)" in *oscam*|*ncam*) ;; *) continue ;; esac
+    d=$(tr '\0' '\n' < "$pd/cmdline" 2>/dev/null | awk 'n { print; exit } /^(-c|--config-dir)$/ { n = 1 } /^--config-dir=/ { sub(/^[^=]*=/, ""); print; exit }')
+    [ -n "$d" ] && dirs="$dirs $d"
+  done
+  dirs="$dirs /etc/tuxbox/config /etc/tuxbox/config/oscam /etc/tuxbox/config/oscam-emu /var/tuxbox/config /var/tuxbox/config/oscam /usr/keys /var/keys /etc/oscam /usr/local/etc /var/etc"
+  gefunden=0
+  for d in $dirs; do
+    c="$d/oscam.conf"; [ -f "$c" ] || continue
+    gefunden=1
     awk '{ sub(/\r$/, "") }
          /^[ \t]*\[/ { d = ($0 ~ /^[ \t]*\[dvbapi\]/) }
          d && /^[ \t]*extended_cw_api[ \t]*=/ { v = $0; sub(/^[^=]*=[ \t]*/, "", v); sub(/[ \t]*(#.*)?$/, "", v) }
          END { exit (v == "1") ? 0 : 1 }' "$c" && return 0
   done
+  [ "$gefunden" = 1 ] || return 0   # keine oscam.conf gefunden: kein Hinweis
   printf '\n\nHinweis: In oscam.conf fehlt unter [dvbapi]:\nextended_cw_api = 1'
 }
 

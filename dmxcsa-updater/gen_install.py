@@ -30,7 +30,7 @@ head='''#!/bin/sh
 # Haelt dmxcsa automatisch aktuell (stuendlich + beim Start). OSCam wird nicht angefasst.
 # Diese Datei ist automatisch erzeugt (gen_install.py) - alle Programmdateien stehen unten in schreibe_dateien().
 
-VERSION=1.0.13
+VERSION=1.0.14
 FILES="%s"
 ROOT=${DMXUP_ROOT:-}
 
