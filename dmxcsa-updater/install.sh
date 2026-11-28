@@ -9,7 +9,7 @@
 # Haelt dmxcsa automatisch aktuell (stuendlich + beim Start). OSCam wird nicht angefasst.
 # Diese Datei ist automatisch erzeugt (gen_install.py) - alle Programmdateien stehen unten in schreibe_dateien().
 
-VERSION=1.0.7
+VERSION=1.0.8
 FILES="usr/bin/dmxcsa-update usr/bin/dmxcsa usr/lib/dmxcsa-installer/dmxcsa-auto usr/lib/dmxcsa-installer/feed.sh usr/lib/dmxcsa-installer/tv.sh etc/init.d/dmxcsa-updater etc/init.d/dmxcsa-depmod etc/init.d/dmxcsa-meldung"
 ROOT=${DMXUP_ROOT:-}
 
@@ -58,7 +58,7 @@ schreibe_dateien() { # zielverzeichnis
   mkdir -p "$1/usr/bin"
   cat > "$1/usr/bin/dmxcsa-update" <<'MS_DATEI_ENDE_1'
 #!/bin/sh
-# dmxcsa-Updater 1.0.3: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
+# dmxcsa-Updater 1.0.8: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
 # Braucht nur wget (kein curl).
 #   --first       direkt nach der ipk-Installation (installiert ggf. + Neustart wie das Original)
 #   --install     nur installieren, kein Neustart
@@ -68,13 +68,16 @@ schreibe_dateien() { # zielverzeichnis
 #   --now         sofort pruefen (Taste im Plugin), Meldung am TV
 #   --loop        ohne cron: jede Stunde --cron
 #   --setup-cron / --remove-cron
+#   1 / 2 / ...   bestimmte Version (2.0-preview1, 2.0-preview2 ...) installieren und festhalten
+#   neu           Festhalten aufheben, neueste Version
 #   --status      KEY=WERT fuer das Plugin
 PATH="$PATH:/sbin:/usr/sbin:/bin:/usr/bin"
 MODE=${1:---now}
 ST=/etc/dmxcsa-updater/state
 LOG=/etc/dmxcsa-updater/update.log
 LOCK=/tmp/dmxcsa-updater.lock
-API=https://api.github.com/repos/oe-alliance-kernels/dmxcsa-modules/releases/latest
+REPO_API=https://api.github.com/repos/oe-alliance-kernels/dmxcsa-modules
+API=$REPO_API/releases/latest
 K=$(uname -r)
 mkdir -p /etc/dmxcsa-updater
 
@@ -113,11 +116,12 @@ rc_meldung() {
 # Installiert oder aktualisiert. 0 = neues Modul installiert (Neustart noetig)
 installiere() {
   warte_opkg || { log "opkg ist gesperrt, spaeter erneut"; return 1; }
+  vorher=$(aktiv_version); [ -n "$vorher" ] || vorher=$(st_get VERSION)
   stub=$(mktemp -d /tmp/dmxcsa-stub.XXXXXX)
   printf '#!/bin/sh\necho "Laden des Moduls auf den Neustart verschoben."\n' > "$stub/modprobe"
   chmod 755 "$stub/modprobe"
   quelle=
-  if ist_atv && PATH="$stub:$PATH" sh /usr/lib/dmxcsa-installer/feed.sh >> "$LOG" 2>&1; then
+  if [ -z "$DMXCSA_API" ] && ist_atv && PATH="$stub:$PATH" sh /usr/lib/dmxcsa-installer/feed.sh >> "$LOG" 2>&1; then
     quelle=feed
   elif PATH="$stub:$PATH" /usr/lib/dmxcsa-installer/dmxcsa-auto --auto >> "$LOG" 2>&1; then
     quelle=github
@@ -134,6 +138,10 @@ installiere() {
   [ "$quelle" = github ] && [ -n "$NEU" ] && st_set VERSION "$(norm "$NEU")"
   st_set REBOOT 1
   st_set INSTALLED "$(date '+%F %T')"
+  # Nach dem Neustart fragen "Probleme? zurueck?" - nur bei einem echten Update (nicht beim Zurueckgehen)
+  if [ -z "$DMXCSA_API" ] && [ -n "$vorher" ] && [ "$(norm "$vorher")" != "$(norm "$NEU")" ]; then
+    st_set PREV "$(norm "$vorher")"; st_set ASK_AFTER 1
+  fi
   log "dmxcsa installiert (Quelle: $quelle${NEU:+, Version $(norm "$NEU")}), aktiv nach Neustart"
   return 0
 }
@@ -144,9 +152,21 @@ pruefe() {
   quelle=$(st_get SOURCE)
   NEU=$(neu_version)
   [ -n "$NEU" ] && st_set LATEST "$(norm "$NEU")"
+  fest=$(st_get FEST)
   if ! modul_da; then
     log "Kein dmxcsa-Modul fuer Kernel $K vorhanden (neu oder nach Kernel-Update) -> installieren"
+    if [ -n "$fest" ]; then version_installieren "$fest"; return $?; fi
     installiere; return $?
+  fi
+  if [ -n "$fest" ]; then
+    if [ -n "$NEU" ] && [ "$(norm "$NEU")" != "$fest" ] && [ "$(st_get ANNOUNCED_FEST)" != "$(norm "$NEU")" ]; then
+      st_set ANNOUNCED_FEST "$(norm "$NEU")"
+      tv 1 "dmxcsa $fest ist festgehalten (keine Auto-Updates).
+Neuere Version verfügbar: $(norm "$NEU")
+
+Zur neuesten wechseln:  dmxcsa-update neu" 30
+    fi
+    log "dmxcsa $fest ist festgehalten, kein Update"; return 2
   fi
   if [ "$quelle" = feed ] || { [ -z "$quelle" ] && ist_atv; }; then
     warte_opkg || return 1
@@ -171,6 +191,41 @@ pruefe() {
 }
 
 status_json() { wget -q -T 10 -O - http://127.0.0.1/api/statusinfo 2>/dev/null; }
+
+# Release-Tag zu einer Kurzangabe finden: "1" -> 2.0-preview1, "2.0-preview1", "v2.0-preview1"
+tag_finden() {
+  wget -q $WOPT -U dmxcsa-updater -O - "$REPO_API/releases?per_page=50" 2>/dev/null | tr ',' '\n' \
+    | grep '"tag_name"' | sed 's/.*"tag_name"[^"]*"\([^"]*\)".*/\1/' > /tmp/dmxcsa-tags.txt
+  [ -s /tmp/dmxcsa-tags.txt ] || return 1
+  case "$1" in
+    [0-9]|[0-9][0-9]) t=$(grep -E "preview$1\$" /tmp/dmxcsa-tags.txt | head -n 1) ;;
+    *) w=$(norm "$1"); t=$(while read -r x; do [ "$(norm "$x")" = "$w" ] && echo "$x"; done < /tmp/dmxcsa-tags.txt | head -n 1) ;;
+  esac
+  [ -n "$t" ] && echo "$t"
+}
+
+# Bestimmte Version installieren und festhalten. 0 = installiert
+version_installieren() {
+  tag=$(tag_finden "$1")
+  if [ -z "$tag" ]; then
+    liste=$(sed 's/^v//' /tmp/dmxcsa-tags.txt 2>/dev/null | tr '\n' ' ')
+    log "Version $1 nicht gefunden. Verfuegbar: ${liste:-? (GitHub nicht erreichbar)}"
+    tv 2 "dmxcsa: Version $1 nicht gefunden.
+Verfügbar: ${liste:-GitHub nicht erreichbar}" 20
+    return 1
+  fi
+  ver=$(norm "$tag")
+  log "Installiere festgehaltene Version $ver"
+  NEU=$tag
+  if DMXCSA_API="$REPO_API/releases/tags/$tag" installiere; then
+    st_set FEST "$ver"; st_set VERSION "$ver"; st_set ASK_AFTER 0; st_set SOURCE github
+    return 0
+  fi
+  tv 3 "dmxcsa $ver konnte nicht installiert werden
+(kein Modul für diese Box/diesen Kernel?).
+Es wurde nichts geändert." 20
+  return 1
+}
 
 standby_ohne_aufnahme() {
   s=$(status_json)
@@ -241,7 +296,7 @@ ecw_hinweis() {
 case "$MODE" in
   --status)
     echo "AKTIV=$(aktiv && echo 1 || echo 0)"; echo "AKTIV_VERSION=$(aktiv_version)"
-    for k in SOURCE VERSION LATEST REBOOT CHECKED CRON INSTALLED ANNOUNCED; do echo "$k=$(st_get $k)"; done
+    for k in FEST SOURCE VERSION LATEST PREV REBOOT CHECKED CRON INSTALLED ANNOUNCED; do echo "$k=$(st_get $k)"; done
     exit 0 ;;
   --setup-cron) setup_cron; exit $? ;;
   --remove-cron) remove_cron; exit 0 ;;
@@ -253,6 +308,42 @@ mkdir "$LOCK" 2>/dev/null || { echo "laeuft bereits"; exit 0; }
 trap 'rmdir "$LOCK" 2>/dev/null' EXIT
 
 case "$MODE" in
+  [0-9]|[0-9][0-9]|*preview*|v[0-9]*)
+    if version_installieren "$MODE"; then
+      ver=$(st_get FEST)
+      echo "dmxcsa $ver installiert und festgehalten. Die Box startet neu."
+      tv 1 "dmxcsa $ver wird installiert
+und festgehalten (keine Auto-Updates).
+
+Zurück zur neuesten Version:
+dmxcsa-update neu
+
+Die Box startet gleich neu." 15
+      sleep 17; st_set REBOOT 0; sync
+      rmdir "$LOCK" 2>/dev/null
+      neustart
+    fi
+    exit 0 ;;
+  neu|--latest)
+    st_set FEST ""; st_set ANNOUNCED_FEST ""
+    log "Festhalten aufgehoben"
+    pruefe; rc=$?
+    if [ "$rc" = 0 ]; then
+      echo "Neueste dmxcsa-Version installiert. Die Box startet neu."
+      tv 1 "dmxcsa: Neueste Version $(st_get LATEST) wird installiert.
+Auto-Update ist wieder an.
+
+Die Box startet gleich neu." 15
+      st_set ASK_AFTER 0
+      sleep 17; st_set REBOOT 0; sync
+      rmdir "$LOCK" 2>/dev/null
+      neustart
+    else
+      echo "dmxcsa ist bereits die neueste Version ($(aktiv_version)). Auto-Update ist wieder an."
+      tv 1 "dmxcsa $(aktiv_version) ist die neueste Version.
+Auto-Update ist wieder an." 15
+    fi
+    exit 0 ;;
   --first)
     if aktiv && modul_da; then
       pruefe; rc=$?
@@ -305,6 +396,32 @@ Mit OK schließen." 0
   --boot)
     st_set REBOOT 0
     aktiv && log "Boot: dmxcsa $(aktiv_version) aktiv" || log "Boot: dmxcsa nicht aktiv"
+    if [ "$(st_get ASK_AFTER)" = 1 ] && aktiv; then
+      st_set ASK_AFTER 0
+      prev=$(st_get PREV)
+      frage "dmxcsa $(aktiv_version) läuft.
+
+Gibt es Probleme (Bild, Ton, Aussetzer)?
+Ja = zurück zu $prev
+Nein = neue Version behalten"; a=$?
+      if [ "$a" = 0 ]; then
+        log "Nutzer: Probleme, zurueck zu $prev"
+        if version_installieren "$prev"; then
+          tv 1 "dmxcsa $prev wird installiert
+und festgehalten (keine Auto-Updates).
+
+Zurück zur neuesten Version:
+dmxcsa-update neu
+
+Die Box startet gleich neu." 15
+          sleep 17; st_set REBOOT 0; sync
+          rmdir "$LOCK" 2>/dev/null
+          neustart
+        fi
+        exit 0
+      fi
+      log "Nutzer: neue Version behalten (Nein/keine Antwort)"
+    fi
     pruefe; rc=$?
     [ "$rc" = 0 ] && tv 1 "dmxcsa-Updater: dmxcsa-Update installiert.
 Wird beim nächsten Neustart aktiv." 15
@@ -357,7 +474,7 @@ Ja = Neustart  ·  Nein = später (beim nächsten Standby)"; a=$?
       fi
     fi
     exit 0 ;;
-  *) echo "Benutzung: $0 --install|--cron|--boot|--now|--status|--setup-cron|--remove-cron"; exit 1 ;;
+  *) echo "Benutzung: dmxcsa-update 1|2|...  (Version festhalten)  |  dmxcsa-update neu  |  --status  |  --now"; exit 1 ;;
 esac
 MS_DATEI_ENDE_1
   mkdir -p "$1/usr/bin"
@@ -806,7 +923,8 @@ MS_DATEI_ENDE_2
 # aus dem neuen dmxcsa-Skript. Zum Bedienen per Hand: /usr/bin/dmxcsa
 set -euo pipefail
 
-API_URL="https://api.github.com/repos/oe-alliance-kernels/dmxcsa-modules/releases/latest"
+# DMXCSA_API: bestimmte Version (Release-Tag), sonst die neueste
+API_URL="${DMXCSA_API:-https://api.github.com/repos/oe-alliance-kernels/dmxcsa-modules/releases/latest}"
 workdir=
 
 cleanup() {
@@ -1185,7 +1303,7 @@ while [[ -z $picked ]]; do
        for p in dmxcsa "kernel-module-dmxcsa-$(uname -r)"; do
          if [[ -n $(opkg list-installed "$p") ]]; then run_install opkg remove "$p"; fi
        done
-       run_install opkg install --force-reinstall "$dest"
+       run_install opkg install --force-reinstall --force-downgrade "$dest"
     else
        command -v dpkg >/dev/null 2>&1 || die "dpkg wurde nicht gefunden."
        printf 'Installiere mit dpkg ...\n'
@@ -1399,9 +1517,9 @@ exit 0
 MS_DATEI_ENDE_8
 }
 
-SUMMEN='6e7718f8475a766946787413a1a0873a5732580766ab73730d53a172940c8467  usr/bin/dmxcsa-update
+SUMMEN='284d95dc746e69d929c86d43524d18e70c2f32a191cb099665917251d9bb0c9c  usr/bin/dmxcsa-update
 aec3fe35499705483b1060b89a98acee555e81dd8d8861154c6be18ca1449ddc  usr/bin/dmxcsa
-bcd23bc1432b7be194ed13d9372b047e7ace0dbb91638b8c570ddafd414047e3  usr/lib/dmxcsa-installer/dmxcsa-auto
+d76992a671a9e50d5e37104357c0aa7d0b79476e16e4bb716f11a1b506582d62  usr/lib/dmxcsa-installer/dmxcsa-auto
 ca7d0300dcd8b7e439282f1d30b92e90224f5167d7dd01434dc76017e35b34d5  usr/lib/dmxcsa-installer/feed.sh
 de9e04a172607fa5f0ee37949a3f2fda5f7c49c6ab518b247ce51b8e9a06f667  usr/lib/dmxcsa-installer/tv.sh
 ac630b4529f419409f830a1a1d69a272a3177aa6202eb7b63cf172afe3dc9d0f  etc/init.d/dmxcsa-updater

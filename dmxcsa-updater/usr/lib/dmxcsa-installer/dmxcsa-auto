@@ -4,7 +4,8 @@
 # aus dem neuen dmxcsa-Skript. Zum Bedienen per Hand: /usr/bin/dmxcsa
 set -euo pipefail
 
-API_URL="https://api.github.com/repos/oe-alliance-kernels/dmxcsa-modules/releases/latest"
+# DMXCSA_API: bestimmte Version (Release-Tag), sonst die neueste
+API_URL="${DMXCSA_API:-https://api.github.com/repos/oe-alliance-kernels/dmxcsa-modules/releases/latest}"
 workdir=
 
 cleanup() {
@@ -383,7 +384,7 @@ while [[ -z $picked ]]; do
        for p in dmxcsa "kernel-module-dmxcsa-$(uname -r)"; do
          if [[ -n $(opkg list-installed "$p") ]]; then run_install opkg remove "$p"; fi
        done
-       run_install opkg install --force-reinstall "$dest"
+       run_install opkg install --force-reinstall --force-downgrade "$dest"
     else
        command -v dpkg >/dev/null 2>&1 || die "dpkg wurde nicht gefunden."
        printf 'Installiere mit dpkg ...\n'

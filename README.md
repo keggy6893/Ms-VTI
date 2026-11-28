@@ -36,6 +36,8 @@ wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@a3e85e1/dmx
 - alle Programmdateien werden per SHA256 geprüft; unvollständiger Download → nichts wird installiert
 - alles steckt in **einer** Datei (`install.sh`), nur ein Download nötig
 - ersetzt `dmxcsa-installer` 1.0.11 bzw. die alte Updater-ipk (Modul bleibt); mit Ms nicht nötig (Ms enthält den Updater)
+- **Ältere Version / Downgrade:** `dmxcsa-update 1` → 2.0-preview1 installieren und festhalten (keine Auto-Updates) · `dmxcsa-update neu` → zurück zur neuesten
+- nach jedem Update fragt die Box am TV: „Probleme? Ja = zurück zur vorherigen Version“
 - Status: `dmxcsa-update --status` · sofort prüfen: `dmxcsa-update --now` · Protokoll: `/etc/dmxcsa-updater/update.log`
 
 ## dmxcsa per Hand (in Ms und Updater enthalten)
