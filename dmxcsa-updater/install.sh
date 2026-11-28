@@ -11,7 +11,7 @@
 
 VERSION=1.0.6
 # Fester Stand (Commit) der Dateien: unveraenderlich, daher nie eine Mischung aus alt und neu.
-REF=__REF__
+REF=093325415599b3dec4746c9905853212570faa8c
 # Erste Quelle: jsDelivr (schnell, eigenes Netz). Ersatz: GitHub direkt - jeweils KOMPLETT aus einer Quelle.
 BASE=${DMXUP_BASE:-https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@$REF/dmxcsa-updater}
 CDN=${DMXUP_CDN:-https://raw.githubusercontent.com/keggy6893/Ms-VTI/$REF/dmxcsa-updater}
