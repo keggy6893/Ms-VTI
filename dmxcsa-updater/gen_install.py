@@ -4,6 +4,9 @@ FILES=["usr/bin/dmxcsa-update","usr/bin/dmxcsa","usr/lib/dmxcsa-installer/dmxcsa
        "usr/lib/dmxcsa-installer/tv.sh","etc/init.d/dmxcsa-updater","etc/init.d/dmxcsa-depmod","etc/init.d/dmxcsa-meldung",
        "usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/__init__.py",
        "usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py",
+       "usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/layout.py",
+       "usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/monitor.py",
+       "usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/bilder.py",
        "lib/systemd/system/dmxcsa-updater.service"]
 old=open('/home/claude/dmxup/install.sh').read()
 # Teile aus dem bisherigen install.sh uebernehmen: say/fail, rc_add, rc_del, alte_pakete_weg, entfernen
@@ -30,7 +33,7 @@ head='''#!/bin/sh
 # Haelt dmxcsa automatisch aktuell (stuendlich + beim Start). OSCam wird nicht angefasst.
 # Diese Datei ist automatisch erzeugt (gen_install.py) - alle Programmdateien stehen unten in schreibe_dateien().
 
-VERSION=1.0.14
+VERSION=1.0.15
 FILES="%s"
 ROOT=${DMXUP_ROOT:-}
 
@@ -64,8 +67,12 @@ main() {
   fi
 
   alte_pakete_weg
-  PLUGIN=/usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py
-  if [ -f "$PLUGIN" ] && cmp -s "$tmp$PLUGIN" "$PLUGIN"; then GUI_NEU=0; else GUI_NEU=1; fi
+  PD=/usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater
+  GUI_NEU=0
+  for pf in plugin.py layout.py monitor.py bilder.py; do
+    [ -f "$PD/$pf" ] && cmp -s "$tmp$PD/$pf" "$PD/$pf" || GUI_NEU=1
+  done
+  rm -rf /tmp/dmxcsa-monitor-img
   for f in $FILES; do
     mkdir -p "$ROOT/$(dirname "$f")"
     cp "$tmp/$f" "$ROOT/$f.neu" && mv -f "$ROOT/$f.neu" "$ROOT/$f"
@@ -107,11 +114,12 @@ main() {
     fi
     /usr/bin/dmxcsa-update --first ) </dev/null >/tmp/dmxcsa-updater.out 2>&1 &
   echo ""
-  [ "$GUI_NEU" = 1 ] && say "Die Bedienoberflaeche startet gleich EINMAL neu (ca. 20 s) - fuer die Versionsauswahl."
+  [ "$GUI_NEU" = 1 ] && say "Die Bedienoberflaeche startet gleich EINMAL neu (ca. 20 s) - fuer Monitor und Versionsauswahl."
   say "Fertig. Die erste Pruefung laeuft, das Ergebnis kommt als Meldung am Fernseher."
   say "Danach prueft der Updater jede Stunde und bei jedem Start."
   say "Status:      dmxcsa-update --status"
   say "Protokoll:   /etc/dmxcsa-updater/update.log"
+  say "Monitor:     Menue Erweiterungen -> dmxcsa Monitor (auch blaue Taste)"
   say "Version waehlen: Menue Erweiterungen -> dmxcsa Version  oder  dmxcsa-update wahl"
   say "Entfernen:   sh /tmp/i.sh remove"
   echo ""

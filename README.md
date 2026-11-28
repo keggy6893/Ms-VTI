@@ -38,10 +38,11 @@ wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@fa9d1ba/dmx
 - ersetzt `dmxcsa-installer` 1.0.11 bzw. die alte Updater-ipk (Modul bleibt); mit Ms nicht nötig (Ms enthält den Updater)
 - **Ältere Version / Downgrade:** `dmxcsa-update 1` → 2.0-preview1 installieren und festhalten (keine Auto-Updates) · `dmxcsa-update neu` → zurück zur neuesten
 - **Versionsauswahl am TV:** nach der Erstinstallation und nach jedem Update erscheint eine Liste („behalten“ / alle verfügbaren Versionen) – Auswahl mit OK, die Box installiert und startet neu
-- jederzeit: Plugin **„dmxcsa Version“** im Pluginmenü oder `dmxcsa-update wahl` per SSH
+- **dmxcsa Monitor** (Erweiterungen / blaue Taste): Live-Anzeige – % entschlüsselt, Pakete ohne Schlüssel, PES-Fehler, Schreibfehler, Überläufe, Verzögerung, 60-s-Verlauf, Fehlerprotokoll, Updater-Status
+- jederzeit: Plugin **„dmxcsa Version“** im Pluginmenü (oder grüne Taste im Monitor) oder `dmxcsa-update wahl` per SSH
 - die Oberfläche startet bei der ersten Installation einmal kurz neu (für das Auswahl-Plugin)
 - ohne Plugin (z. B. GUI noch nicht neu gestartet): Ja/Nein-Fenster „Probleme? Ja = zurück zur vorherigen Version“
-- DreamOS (deb, systemd): unterstützt, **noch ungetestet – bitte Rückmeldung**
+- DreamOS (deb, systemd): getestet auf Dreambox One
 - Status: `dmxcsa-update --status` · sofort prüfen: `dmxcsa-update --now` · Protokoll: `/etc/dmxcsa-updater/update.log`
 
 ## dmxcsa per Hand (in Ms und Updater enthalten)

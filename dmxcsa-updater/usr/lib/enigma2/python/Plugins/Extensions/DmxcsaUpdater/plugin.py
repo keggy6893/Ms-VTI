@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# dmxcsa-Updater: zeigt die Versionsauswahl am Fernseher (Skin der Box, ChoiceBox).
+# dmxcsa-Updater: Versionsauswahl und Meldungen am Fernseher, dazu der dmxcsa-Monitor (monitor.py).
 # Der Updater (Shell) schreibt /tmp/dmxcsa-wahl.json, dieses Plugin zeigt die Liste
 # und schreibt die Antwort nach /tmp/dmxcsa-wahl.antwort. Python 2 und 3.
 from __future__ import absolute_import, print_function
@@ -161,9 +161,19 @@ def menue(session, **kwargs):
     subprocess.Popen("(/usr/bin/dmxcsa-update wahl) </dev/null >/dev/null 2>&1 &", shell=True)
 
 
+def monitor(session, **kwargs):
+    try:
+        from .monitor import DmxcsaMonitor
+    except Exception:
+        from Plugins.Extensions.DmxcsaUpdater.monitor import DmxcsaMonitor
+    session.open(DmxcsaMonitor)
+
+
 def Plugins(**kwargs):
     return [
         PluginDescriptor(where=PluginDescriptor.WHERE_SESSIONSTART, fnc=sessionstart),
+        PluginDescriptor(name="dmxcsa Monitor", description="Live-Anzeige der Entschluesselung + Updater",
+                         where=[PluginDescriptor.WHERE_PLUGINMENU, PluginDescriptor.WHERE_EXTENSIONSMENU], fnc=monitor),
         PluginDescriptor(name="dmxcsa Version", description="dmxcsa-Version waehlen (Downgrade / neueste)",
                          where=PluginDescriptor.WHERE_PLUGINMENU, fnc=menue),
     ]
