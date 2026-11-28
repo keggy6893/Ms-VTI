@@ -9,10 +9,12 @@
 # Haelt dmxcsa automatisch aktuell (stuendlich + beim Start). OSCam wird nicht angefasst.
 # Alles steht in main(): so wird das ganze Skript gelesen, bevor etwas laeuft (wichtig bei "| sh").
 
-VERSION=1.0.5
-# Erste Quelle: jsDelivr (schnell, eigenes Netz). Ersatz: GitHub direkt.
-BASE=${DMXUP_BASE:-https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@main/dmxcsa-updater}
-CDN=${DMXUP_CDN:-https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/dmxcsa-updater}
+VERSION=1.0.6
+# Fester Stand (Commit) der Dateien: unveraenderlich, daher nie eine Mischung aus alt und neu.
+REF=__REF__
+# Erste Quelle: jsDelivr (schnell, eigenes Netz). Ersatz: GitHub direkt - jeweils KOMPLETT aus einer Quelle.
+BASE=${DMXUP_BASE:-https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@$REF/dmxcsa-updater}
+CDN=${DMXUP_CDN:-https://raw.githubusercontent.com/keggy6893/Ms-VTI/$REF/dmxcsa-updater}
 WLOG=/tmp/dmxup-wget.log
 FILES="usr/bin/dmxcsa-update usr/bin/dmxcsa usr/lib/dmxcsa-installer/dmxcsa-auto usr/lib/dmxcsa-installer/feed.sh usr/lib/dmxcsa-installer/tv.sh etc/init.d/dmxcsa-updater etc/init.d/dmxcsa-depmod etc/init.d/dmxcsa-meldung"
 ROOT=${DMXUP_ROOT:-}
@@ -31,23 +33,32 @@ w1() { # url ziel
     wget $WOPT -O "$2" "$1" </dev/null >>"$WLOG" 2>&1
   fi
 }
-# Datei laden: erste Quelle (2 Versuche), dann Ersatzquelle (2 Versuche). 0 = ok
-# Hat die erste Quelle einmal nicht geantwortet, kommen alle weiteren Dateien zuerst von der Ersatzquelle.
-CDN_ZUERST=0
-hole() { # pfad ziel
-  if [ "$CDN_ZUERST" = 1 ]; then quellen="$CDN $BASE"; else quellen="$BASE $CDN"; fi
-  for q in $quellen; do
-    for t in 1 2; do
-      : > "$2"
-      if w1 "$q/$1" "$2" && [ -s "$2" ]; then
-        [ "$q" = "$CDN" ] && QUELLE=Ersatzquelle
-        return 0
-      fi
-      sleep 1
-    done
-    [ "$q" = "$BASE" ] && CDN_ZUERST=1
+# Datei aus EINER Quelle laden: 2 Versuche mit Zeitlimit. 0 = ok
+hole() { # quelle pfad ziel
+  for t in 1 2; do
+    : > "$3"
+    if w1 "$1/$2" "$3" && [ -s "$3" ]; then return 0; fi
+    sleep 1
   done
   return 1
+}
+# Alle Dateien + Pruefsummen aus einer Quelle laden und pruefen. 0 = ok
+lade_von() { # quelle verzeichnis
+  mkdir -p "$2"
+  hole "$1" SHA256SUMS "$2/SHA256SUMS" || return 1
+  say "OK  SHA256SUMS"
+  for f in $FILES; do
+    mkdir -p "$2/$(dirname "$f")"
+    hole "$1" "$f" "$2/$f" || return 1
+    say "OK  $(basename "$f")"
+  done
+  if command -v sha256sum >/dev/null 2>&1; then
+    ( cd "$2" && sha256sum -c SHA256SUMS >/dev/null 2>&1 ) || return 2
+    say "Pruefsummen OK"
+  else
+    say "Hinweis: sha256sum fehlt, Pruefsummen nicht geprueft."
+  fi
+  return 0
 }
 grund() { grep -iE 'error|fehl|failed|timed out|refused|unable|cannot|bad|ERROR' "$WLOG" | tail -n 1 | cut -c1-90; }
 
@@ -100,37 +111,31 @@ main() {
     echo ""; exit 0
   fi
   command -v wget >/dev/null 2>&1 || fail "wget fehlt."
-  WOPT=$(wopts); : > "$WLOG"; QUELLE=jsDelivr
+  WOPT=$(wopts); : > "$WLOG"
   tmp=$(mktemp -d /tmp/dmxup.XXXXXX) || fail "/tmp ist voll."
   say "Lade Dateien ..."
-  if ! hole SHA256SUMS "$tmp/SHA256SUMS"; then
-    rm -rf "$tmp"
-    if ! nslookup github.com >/dev/null 2>&1 && ! ping -c 1 -W 3 github.com >/dev/null 2>&1; then
-      fail "Kein DNS: github.com nicht gefunden. Im Netzwerk-Menue einen Nameserver eintragen."
-    fi
-    fail "Weder jsDelivr noch GitHub erreichbar. $(grund)"
-  fi
-  say "OK  SHA256SUMS"
-  for f in $FILES; do
-    mkdir -p "$tmp/$(dirname "$f")"
-    if hole "$f" "$tmp/$f"; then
-      say "OK  $(basename "$f")"
-    else
-      rm -rf "$tmp"; fail "Download fehlgeschlagen: $(basename "$f"). $(grund)"
-    fi
-  done
-  [ "$QUELLE" = jsDelivr ] || say "Hinweis: Teile kamen ueber die Ersatzquelle (GitHub)."
-  if command -v sha256sum >/dev/null 2>&1; then
-    ( cd "$tmp" && sha256sum -c SHA256SUMS >/dev/null 2>&1 ) || { rm -rf "$tmp"; fail "Pruefsumme falsch - nichts installiert. Bitte in einigen Minuten erneut versuchen."; }
-    say "Pruefsummen OK"
+  lade_von "$BASE" "$tmp/a"; rc=$?
+  if [ "$rc" = 0 ]; then
+    src="$tmp/a"
   else
-    say "Hinweis: sha256sum fehlt, Pruefsummen nicht geprueft."
+    [ "$rc" = 2 ] && say "jsDelivr lieferte unpassende Dateien, lade alles direkt von GitHub ..." \
+                  || say "jsDelivr antwortet nicht, lade alles direkt von GitHub ..."
+    lade_von "$CDN" "$tmp/b"; rc=$?
+    if [ "$rc" != 0 ]; then
+      rm -rf "$tmp"
+      [ "$rc" = 2 ] && fail "Pruefsumme falsch - nichts installiert."
+      if ! nslookup github.com >/dev/null 2>&1 && ! ping -c 1 -W 3 github.com >/dev/null 2>&1; then
+        fail "Kein DNS: github.com nicht gefunden. Im Netzwerk-Menue einen Nameserver eintragen."
+      fi
+      fail "Download fehlgeschlagen (jsDelivr und GitHub). $(grund)"
+    fi
+    src="$tmp/b"
   fi
 
   alte_pakete_weg
   for f in $FILES; do
     mkdir -p "$ROOT/$(dirname "$f")"
-    cp "$tmp/$f" "$ROOT/$f.neu" && mv -f "$ROOT/$f.neu" "$ROOT/$f" && chmod 755 "$ROOT/$f"
+    cp "$src/$f" "$ROOT/$f.neu" && mv -f "$ROOT/$f.neu" "$ROOT/$f" && chmod 755 "$ROOT/$f"
   done
   chmod 644 "$ROOT/usr/lib/dmxcsa-installer/tv.sh"
   rm -rf "$tmp"
