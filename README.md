@@ -24,11 +24,11 @@ Für alle, die **nur** dmxcsa automatisch aktualisieren wollen. OSCam, Config un
 
 **Installieren / aktualisieren:**
 ```
-wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@c173c68/dmxcsa-updater/install.sh && sh /tmp/i.sh
+wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@360a1d9/dmxcsa-updater/install.sh && sh /tmp/i.sh
 ```
 **Entfernen** (das dmxcsa-Modul bleibt):
 ```
-wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@c173c68/dmxcsa-updater/install.sh && sh /tmp/i.sh remove
+wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@360a1d9/dmxcsa-updater/install.sh && sh /tmp/i.sh remove
 ```
 - prüft **jede Stunde** und bei jedem Start, installiert neue dmxcsa-Versionen (openATV-Feed oder GitHub)
 - fehlt das Modul (z. B. nach Kernel-Update), wird es installiert
@@ -37,7 +37,11 @@ wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@c173c68/dmx
 - alles steckt in **einer** Datei (`install.sh`), nur ein Download nötig
 - ersetzt `dmxcsa-installer` 1.0.11 bzw. die alte Updater-ipk (Modul bleibt); mit Ms nicht nötig (Ms enthält den Updater)
 - **Ältere Version / Downgrade:** `dmxcsa-update 1` → 2.0-preview1 installieren und festhalten (keine Auto-Updates) · `dmxcsa-update neu` → zurück zur neuesten
-- nach jedem Update fragt die Box am TV: „Probleme? Ja = zurück zur vorherigen Version“
+- **Versionsauswahl am TV:** nach der Erstinstallation und nach jedem Update erscheint eine Liste („behalten“ / alle verfügbaren Versionen) – Auswahl mit OK, die Box installiert und startet neu
+- jederzeit: Plugin **„dmxcsa Version“** im Pluginmenü oder `dmxcsa-update wahl` per SSH
+- die Oberfläche startet bei der ersten Installation einmal kurz neu (für das Auswahl-Plugin)
+- ohne Plugin (z. B. GUI noch nicht neu gestartet): Ja/Nein-Fenster „Probleme? Ja = zurück zur vorherigen Version“
+- DreamOS (deb, systemd): unterstützt, **noch ungetestet – bitte Rückmeldung**
 - Status: `dmxcsa-update --status` · sofort prüfen: `dmxcsa-update --now` · Protokoll: `/etc/dmxcsa-updater/update.log`
 
 ## dmxcsa per Hand (in Ms und Updater enthalten)
