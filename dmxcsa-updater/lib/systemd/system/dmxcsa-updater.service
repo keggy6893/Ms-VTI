@@ -1,0 +1,13 @@
+[Unit]
+Description=dmxcsa-Updater: dmxcsa beim Start pruefen und aktuell halten
+After=network-online.target enigma2.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+KillMode=process
+ExecStart=/etc/init.d/dmxcsa-updater start
+ExecStop=/etc/init.d/dmxcsa-updater stop
+
+[Install]
+WantedBy=multi-user.target

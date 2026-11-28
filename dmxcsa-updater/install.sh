@@ -9,8 +9,8 @@
 # Haelt dmxcsa automatisch aktuell (stuendlich + beim Start). OSCam wird nicht angefasst.
 # Diese Datei ist automatisch erzeugt (gen_install.py) - alle Programmdateien stehen unten in schreibe_dateien().
 
-VERSION=1.0.8
-FILES="usr/bin/dmxcsa-update usr/bin/dmxcsa usr/lib/dmxcsa-installer/dmxcsa-auto usr/lib/dmxcsa-installer/feed.sh usr/lib/dmxcsa-installer/tv.sh etc/init.d/dmxcsa-updater etc/init.d/dmxcsa-depmod etc/init.d/dmxcsa-meldung"
+VERSION=1.0.9
+FILES="usr/bin/dmxcsa-update usr/bin/dmxcsa usr/lib/dmxcsa-installer/dmxcsa-auto usr/lib/dmxcsa-installer/feed.sh usr/lib/dmxcsa-installer/tv.sh etc/init.d/dmxcsa-updater etc/init.d/dmxcsa-depmod etc/init.d/dmxcsa-meldung usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/__init__.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py lib/systemd/system/dmxcsa-updater.service"
 ROOT=${DMXUP_ROOT:-}
 
 say() { echo "  $*"; }
@@ -46,8 +46,11 @@ entfernen() {
   [ -x /etc/init.d/dmxcsa-updater ] && /etc/init.d/dmxcsa-updater stop
   rc_del dmxcsa-updater
   rc_del dmxcsa-meldung
+  if command -v systemctl >/dev/null 2>&1; then systemctl disable dmxcsa-updater.service >/dev/null 2>&1; fi
+  rm -f /lib/systemd/system/dmxcsa-updater.service
   rm -f /usr/bin/dmxcsa-update /etc/init.d/dmxcsa-updater /etc/dmxcsa-pruefen
-  rm -rf /etc/dmxcsa-updater
+  rm -rf /etc/dmxcsa-updater /usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater
+  rm -f /tmp/dmxcsa-wahl.*
   say "Fertig. Das dmxcsa-Modul bleibt installiert und laeuft weiter."
   say "Modul entfernen:  dmxcsa --remove"
   echo ""
@@ -58,7 +61,7 @@ schreibe_dateien() { # zielverzeichnis
   mkdir -p "$1/usr/bin"
   cat > "$1/usr/bin/dmxcsa-update" <<'MS_DATEI_ENDE_1'
 #!/bin/sh
-# dmxcsa-Updater 1.0.8: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
+# dmxcsa-Updater 1.0.9: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
 # Braucht nur wget (kein curl).
 #   --first       direkt nach der ipk-Installation (installiert ggf. + Neustart wie das Original)
 #   --install     nur installieren, kein Neustart
@@ -70,12 +73,14 @@ schreibe_dateien() { # zielverzeichnis
 #   --setup-cron / --remove-cron
 #   1 / 2 / ...   bestimmte Version (2.0-preview1, 2.0-preview2 ...) installieren und festhalten
 #   neu           Festhalten aufheben, neueste Version
+#   wahl          Versionsliste am Fernseher (Plugin)
 #   --status      KEY=WERT fuer das Plugin
 PATH="$PATH:/sbin:/usr/sbin:/bin:/usr/bin"
 MODE=${1:---now}
 ST=/etc/dmxcsa-updater/state
 LOG=/etc/dmxcsa-updater/update.log
 LOCK=/tmp/dmxcsa-updater.lock
+lock_frei() { rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null; }
 REPO_API=https://api.github.com/repos/oe-alliance-kernels/dmxcsa-modules
 API=$REPO_API/releases/latest
 K=$(uname -r)
@@ -227,6 +232,119 @@ Es wurde nichts geändert." 20
   return 1
 }
 
+# Vorgaengerversion zur laufenden Version (aus der Release-Liste, neueste zuerst)
+vorgaenger() {
+  tag_finden x >/dev/null 2>&1   # fuellt /tmp/dmxcsa-tags.txt
+  [ -s /tmp/dmxcsa-tags.txt ] || return 1
+  a=$(norm "$1"); gefunden=0
+  while read -r x; do
+    if [ "$gefunden" = 1 ]; then norm "$x"; return 0; fi
+    [ "$(norm "$x")" = "$a" ] && gefunden=1
+  done < /tmp/dmxcsa-tags.txt
+  return 1
+}
+
+# Laeuft das Auswahl-Plugin? (es erneuert /tmp/dmxcsa-wahl.lebt alle 3 Sekunden)
+plugin_lebt() {
+  rm -f /tmp/dmxcsa-wahl.lebt
+  i=0; while [ "$i" -lt 8 ]; do [ -f /tmp/dmxcsa-wahl.lebt ] && return 0; sleep 1; i=$((i+1)); done
+  return 1
+}
+
+# Versionsliste am TV. Gibt "behalten", "neu" oder eine Version aus. Rueckgabe 1 = Liste nicht moeglich
+auswahl() { # kopfzeilen (mit \n getrennt)
+  plugin_lebt || return 1
+  tag_finden x >/dev/null 2>&1; [ -s /tmp/dmxcsa-tags.txt ] || return 1
+  akt=$(norm "$(aktiv_version)"); prev=$(st_get PREV); fest=$(st_get FEST)
+  neueste=$(norm "$(head -n 1 /tmp/dmxcsa-tags.txt)")
+  e="[\"${akt:-aktuelle Version} behalten\", \"läuft\", \"behalten\"]"
+  if [ -n "$fest" ] && [ "$akt" != "$neueste" ]; then
+    e="$e, [\"Neueste $neueste + Auto-Update\", \"\", \"neu\"]"
+  fi
+  while read -r x; do
+    v=$(norm "$x"); [ "$v" = "$akt" ] && continue
+    z=""; [ "$v" = "$neueste" ] && z="neueste"; [ -n "$prev" ] && [ "$v" = "$prev" ] && z="vorher installiert"
+    e="$e, [\"$v\", \"$z\", \"$v\"]"
+  done < /tmp/dmxcsa-tags.txt
+  rm -f /tmp/dmxcsa-wahl.antwort /tmp/dmxcsa-wahl.gezeigt
+  printf '{"titel": "%s", "timeout": 60, "eintraege": [%s]}\n' "$1" "$e" > /tmp/dmxcsa-wahl.json.tmp
+  mv -f /tmp/dmxcsa-wahl.json.tmp /tmp/dmxcsa-wahl.json
+  i=0
+  while [ "$i" -lt 80 ]; do
+    if [ -f /tmp/dmxcsa-wahl.antwort ]; then cat /tmp/dmxcsa-wahl.antwort; rm -f /tmp/dmxcsa-wahl.antwort; return 0; fi
+    # nach 8 s nicht angezeigt -> Plugin haengt, Rueckfall
+    [ "$i" = 8 ] && [ -f /tmp/dmxcsa-wahl.json ] && { rm -f /tmp/dmxcsa-wahl.json; return 1; }
+    sleep 1; i=$((i+1))
+  done
+  echo behalten
+}
+
+# Version installieren, festhalten, Meldung, Neustart
+zurueck_und_neustart() { # version
+  if version_installieren "$1"; then
+    tv 1 "dmxcsa $1 wird installiert
+und festgehalten (keine Auto-Updates).
+
+Zurück zur neuesten Version:
+dmxcsa-update neu  (oder Plugin \"dmxcsa Version\")
+
+Die Box startet gleich neu." 15
+    sleep 17; st_set REBOOT 0; sync
+    lock_frei
+    neustart
+  fi
+}
+
+# Festhalten aufheben und neueste Version installieren
+auf_neueste() {
+  st_set FEST ""; st_set ANNOUNCED_FEST ""
+  log "Festhalten aufgehoben"
+  pruefe; rc=$?
+  if [ "$rc" = 0 ]; then
+    echo "Neueste dmxcsa-Version installiert. Die Box startet neu."
+    tv 1 "dmxcsa: Neueste Version $(st_get LATEST) wird installiert.
+Auto-Update ist wieder an.
+
+Die Box startet gleich neu." 15
+    st_set ASK_AFTER 0; st_set ASKED_FOR "$(st_get LATEST)"
+    sleep 17; st_set REBOOT 0; sync
+    lock_frei
+    neustart
+  else
+    echo "dmxcsa ist bereits die neueste Version ($(aktiv_version)). Auto-Update ist wieder an."
+    tv 1 "dmxcsa $(aktiv_version) ist die neueste Version.
+Auto-Update ist wieder an." 15
+  fi
+}
+
+# Einmal pro Version fragen: Liste (Plugin) oder Ja/Nein. Rueckgabe 0 = Nutzer hat gewechselt
+probleme_frage() { # vorgaenger [zusatztext]
+  akt=$(aktiv_version)
+  [ -n "$akt" ] || return 1
+  [ -n "$(st_get FEST)" ] && return 1
+  [ "$(st_get ASKED_FOR)" = "$(norm "$akt")" ] && return 1
+  st_set ASKED_FOR "$(norm "$akt")"
+  w=$(auswahl "dmxcsa $akt läuft.$(printf '%s' "$2" | sed 's/$/\\n/' | tr -d '\n')\nProbleme? Dann eine ältere Version wählen:"); rc=$?
+  if [ "$rc" = 0 ]; then
+    case "$w" in
+      ""|behalten) log "Nutzer: Version $akt behalten"; return 1 ;;
+      neu) auf_neueste; return 0 ;;
+      *) log "Nutzer: Probleme mit $akt, wechselt zu $w"; zurueck_und_neustart "$w"; return 0 ;;
+    esac
+  fi
+  # Rueckfall ohne Plugin: Ja/Nein auf die vorherige Version
+  [ -n "$1" ] || return 1
+  frage "dmxcsa $akt läuft.$2
+
+Gibt es Probleme (Bild, Ton, Aussetzer)?
+Ja = zurück zu $1
+Nein = neue Version behalten"; a=$?
+  [ "$a" = 0 ] || { log "Nutzer: Version $akt behalten (Nein/keine Antwort)"; return 1; }
+  log "Nutzer: Probleme mit $akt, zurueck zu $1"
+  zurueck_und_neustart "$1"
+  return 0
+}
+
 standby_ohne_aufnahme() {
   s=$(status_json)
   [ -n "$s" ] || return 1
@@ -296,7 +414,7 @@ ecw_hinweis() {
 case "$MODE" in
   --status)
     echo "AKTIV=$(aktiv && echo 1 || echo 0)"; echo "AKTIV_VERSION=$(aktiv_version)"
-    for k in FEST SOURCE VERSION LATEST PREV REBOOT CHECKED CRON INSTALLED ANNOUNCED; do echo "$k=$(st_get $k)"; done
+    for k in FEST ASKED_FOR SOURCE VERSION LATEST PREV REBOOT CHECKED CRON INSTALLED ANNOUNCED; do echo "$k=$(st_get $k)"; done
     exit 0 ;;
   --setup-cron) setup_cron; exit $? ;;
   --remove-cron) remove_cron; exit 0 ;;
@@ -304,45 +422,42 @@ case "$MODE" in
     while true; do sleep 3600; "$0" --cron; done ;;
 esac
 
-mkdir "$LOCK" 2>/dev/null || { echo "laeuft bereits"; exit 0; }
-trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+lock_holen() {
+  if mkdir "$LOCK" 2>/dev/null; then echo $$ > "$LOCK/pid"; return 0; fi
+  p=$(cat "$LOCK/pid" 2>/dev/null)
+  if [ -z "$p" ] || ! kill -0 "$p" 2>/dev/null; then   # verwaiste Sperre
+    lock_frei; mkdir "$LOCK" 2>/dev/null && { echo $$ > "$LOCK/pid"; return 0; }
+  fi
+  return 1
+}
+case "$MODE" in
+  --cron|--boot|--now) lock_holen || { echo "laeuft bereits"; exit 0; } ;;
+  *) n=0; until lock_holen; do   # Handbefehl: warten, bis z.B. eine TV-Frage fertig ist
+       [ "$n" = 0 ] && echo "Warte, am TV ist gerade eine Frage offen ..."
+       n=$((n+1)); [ "$n" -gt 90 ] && { echo "laeuft bereits"; exit 0; }; sleep 1; done ;;
+esac
+trap 'lock_frei' EXIT
 
 case "$MODE" in
   [0-9]|[0-9][0-9]|*preview*|v[0-9]*)
-    if version_installieren "$MODE"; then
-      ver=$(st_get FEST)
-      echo "dmxcsa $ver installiert und festgehalten. Die Box startet neu."
-      tv 1 "dmxcsa $ver wird installiert
-und festgehalten (keine Auto-Updates).
-
-Zurück zur neuesten Version:
-dmxcsa-update neu
-
-Die Box startet gleich neu." 15
-      sleep 17; st_set REBOOT 0; sync
-      rmdir "$LOCK" 2>/dev/null
-      neustart
-    fi
+    tag_finden "$MODE" >/dev/null && echo "dmxcsa $(norm "$(tag_finden "$MODE")") wird installiert und festgehalten, danach Neustart."
+    zurueck_und_neustart "$MODE"
     exit 0 ;;
   neu|--latest)
-    st_set FEST ""; st_set ANNOUNCED_FEST ""
-    log "Festhalten aufgehoben"
-    pruefe; rc=$?
-    if [ "$rc" = 0 ]; then
-      echo "Neueste dmxcsa-Version installiert. Die Box startet neu."
-      tv 1 "dmxcsa: Neueste Version $(st_get LATEST) wird installiert.
-Auto-Update ist wieder an.
-
-Die Box startet gleich neu." 15
-      st_set ASK_AFTER 0
-      sleep 17; st_set REBOOT 0; sync
-      rmdir "$LOCK" 2>/dev/null
-      neustart
-    else
-      echo "dmxcsa ist bereits die neueste Version ($(aktiv_version)). Auto-Update ist wieder an."
-      tv 1 "dmxcsa $(aktiv_version) ist die neueste Version.
-Auto-Update ist wieder an." 15
+    auf_neueste
+    exit 0 ;;
+  wahl)
+    w=$(auswahl "dmxcsa $(aktiv_version) läuft.\nVersion wählen:"); rc=$?
+    if [ "$rc" != 0 ]; then
+      echo "Auswahlliste am TV nicht moeglich (Plugin laeuft nicht - GUI einmal neu starten: init 4 && init 3)."
+      echo "Per Befehl: dmxcsa-update 1 | 2 | ...   oder   dmxcsa-update neu"
+      exit 1
     fi
+    case "$w" in
+      ""|behalten) echo "Nichts geaendert." ;;
+      neu) auf_neueste ;;
+      *) zurueck_und_neustart "$w" ;;
+    esac
     exit 0 ;;
   --first)
     if aktiv && modul_da; then
@@ -356,12 +471,18 @@ Neues dmxcsa installiert, aktiv nach dem nächsten Neustart
 
 Mit OK schließen." 0
       else
-        tv 1 "dmxcsa-Updater ist eingerichtet.
+        prev=$(vorgaenger "$(aktiv_version)")
+        if [ -n "$prev" ] && [ -z "$(st_get FEST)" ]; then
+          probleme_frage "$prev" "
+dmxcsa-Updater ist eingerichtet, Prüfung ${zeit:-stündlich}.$(ecw_hinweis)"
+        else
+          tv 1 "dmxcsa-Updater ist eingerichtet.
 
 dmxcsa $(aktiv_version) läuft.
 Automatische Prüfung: ${zeit:-stündlich} und beim Start.$(ecw_hinweis)
 
 Mit OK schließen." 0
+        fi
       fi
       exit 0
     fi
@@ -376,7 +497,7 @@ Nach dem Neustart kommt eine Bestätigung.$(ecw_hinweis)
 
 Bis dahin bitte NICHTS drücken." 20
       sleep 22; st_set REBOOT 0; sync
-      rmdir "$LOCK" 2>/dev/null
+      lock_frei
       neustart
     else
       tvzu 2>/dev/null
@@ -396,31 +517,12 @@ Mit OK schließen." 0
   --boot)
     st_set REBOOT 0
     aktiv && log "Boot: dmxcsa $(aktiv_version) aktiv" || log "Boot: dmxcsa nicht aktiv"
-    if [ "$(st_get ASK_AFTER)" = 1 ] && aktiv; then
+    # Nach dem Neustart: bei neuer Version einmal fragen, ob es Probleme gibt
+    if aktiv; then
+      prev=$(st_get PREV); [ "$(st_get ASK_AFTER)" = 1 ] || prev=""
+      [ -n "$prev" ] || prev=$(vorgaenger "$(aktiv_version)")
       st_set ASK_AFTER 0
-      prev=$(st_get PREV)
-      frage "dmxcsa $(aktiv_version) läuft.
-
-Gibt es Probleme (Bild, Ton, Aussetzer)?
-Ja = zurück zu $prev
-Nein = neue Version behalten"; a=$?
-      if [ "$a" = 0 ]; then
-        log "Nutzer: Probleme, zurueck zu $prev"
-        if version_installieren "$prev"; then
-          tv 1 "dmxcsa $prev wird installiert
-und festgehalten (keine Auto-Updates).
-
-Zurück zur neuesten Version:
-dmxcsa-update neu
-
-Die Box startet gleich neu." 15
-          sleep 17; st_set REBOOT 0; sync
-          rmdir "$LOCK" 2>/dev/null
-          neustart
-        fi
-        exit 0
-      fi
-      log "Nutzer: neue Version behalten (Nein/keine Antwort)"
+      probleme_frage "$prev" && exit 0
     fi
     pruefe; rc=$?
     [ "$rc" = 0 ] && tv 1 "dmxcsa-Updater: dmxcsa-Update installiert.
@@ -443,7 +545,7 @@ Details: /etc/dmxcsa-updater/update.log" 15 ;;
       if standby_ohne_aufnahme; then
         log "Box im Standby ohne Aufnahme: Neustart fuer dmxcsa-Update"
         st_set REBOOT 0; sync
-        rmdir "$LOCK" 2>/dev/null
+        lock_frei
         neustart
       elif [ "$(st_get ANNOUNCED)" != "${ver:-neu}" ]; then
         st_set ANNOUNCED "${ver:-neu}"
@@ -461,7 +563,7 @@ Ja = Neustart  ·  Nein = später (beim nächsten Standby)"; a=$?
           if [ "$a" = 0 ]; then
             log "Nutzer: Jetzt neu starten"
             st_set REBOOT 0; sync
-            rmdir "$LOCK" 2>/dev/null
+            lock_frei
             neustart
           elif [ "$a" = 2 ]; then
             log "Fenster nicht moeglich (OpenWebif), Neustart beim naechsten Standby"
@@ -474,7 +576,7 @@ Ja = Neustart  ·  Nein = später (beim nächsten Standby)"; a=$?
       fi
     fi
     exit 0 ;;
-  *) echo "Benutzung: dmxcsa-update 1|2|...  (Version festhalten)  |  dmxcsa-update neu  |  --status  |  --now"; exit 1 ;;
+  *) echo "Benutzung: dmxcsa-update wahl  |  1|2|... (Version festhalten)  |  neu  |  --status  |  --now"; exit 1 ;;
 esac
 MS_DATEI_ENDE_1
   mkdir -p "$1/usr/bin"
@@ -1515,16 +1617,161 @@ Mit OK schließen."
 ) </dev/null >/tmp/dmxcsa-meldung.log 2>&1 &
 exit 0
 MS_DATEI_ENDE_8
+  mkdir -p "$1/usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater"
+  cat > "$1/usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/__init__.py" <<'MS_DATEI_ENDE_9'
+# dmxcsa-Updater: Versionsauswahl am Fernseher
+MS_DATEI_ENDE_9
+  mkdir -p "$1/usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater"
+  cat > "$1/usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py" <<'MS_DATEI_ENDE_10'
+# -*- coding: utf-8 -*-
+# dmxcsa-Updater: zeigt die Versionsauswahl am Fernseher (Skin der Box, ChoiceBox).
+# Der Updater (Shell) schreibt /tmp/dmxcsa-wahl.json, dieses Plugin zeigt die Liste
+# und schreibt die Antwort nach /tmp/dmxcsa-wahl.antwort. Python 2 und 3.
+from __future__ import absolute_import, print_function
+
+import os
+import json
+import subprocess
+
+from enigma import eTimer
+from Plugins.Plugin import PluginDescriptor
+from Screens.ChoiceBox import ChoiceBox
+
+ANFRAGE = "/tmp/dmxcsa-wahl.json"
+GEZEIGT = "/tmp/dmxcsa-wahl.gezeigt"
+ANTWORT = "/tmp/dmxcsa-wahl.antwort"
+LEBT = "/tmp/dmxcsa-wahl.lebt"
+
+
+def _s(x):
+    """Python 2: Unicode -> UTF-8-Bytes (enigma2 erwartet str), Python 3: unveraendert."""
+    if str is bytes and not isinstance(x, str):
+        return x.encode("utf-8")
+    return x
+
+
+def _schreibe(pfad, text):
+    try:
+        tmp = pfad + ".tmp"
+        with open(tmp, "w") as f:
+            f.write(text)
+        os.rename(tmp, pfad)
+    except Exception as ex:
+        print("[dmxcsa-Updater] Schreiben %s: %s" % (pfad, ex))
+
+
+class Waechter(object):
+    """Prueft alle 3 Sekunden, ob der Updater eine Auswahl anzeigen moechte."""
+
+    def __init__(self, session):
+        self.session = session
+        self.dialog = None
+        self.zu_timer = eTimer()
+        self.timer = eTimer()
+        try:
+            self.timer.callback.append(self.pruefen)
+            self.zu_timer.callback.append(self.zeit_um)
+        except AttributeError:  # DreamOS / neuere enigma2
+            self.timer_conn = self.timer.timeout.connect(self.pruefen)
+            self.zu_conn = self.zu_timer.timeout.connect(self.zeit_um)
+        self.timer.start(3000, False)
+        self.pruefen()
+
+    def pruefen(self):
+        _schreibe(LEBT, "1")  # zeigt dem Updater: Plugin laeuft
+        if self.dialog is not None or not os.path.exists(ANFRAGE):
+            return
+        try:
+            with open(ANFRAGE) as f:
+                d = json.load(f)
+            os.rename(ANFRAGE, GEZEIGT)
+        except Exception as ex:
+            print("[dmxcsa-Updater] Anfrage defekt: %s" % ex)
+            try:
+                os.remove(ANFRAGE)
+            except Exception:
+                pass
+            return
+        liste = []
+        for e in d.get("eintraege", []):
+            text = e[0] if not e[1] else "%s   (%s)" % (e[0], e[1])
+            liste.append((_s(text), _s(e[2])))
+        titel = _s(d.get("titel", "dmxcsa - Version waehlen"))
+        try:
+            self.dialog = self.session.openWithCallback(self.fertig, ChoiceBox, title=titel, list=liste)
+        except TypeError:
+            self.dialog = self.session.openWithCallback(self.fertig, ChoiceBox, titel, liste)
+        sek = int(d.get("timeout", 60))
+        if sek > 0:
+            self.zu_timer.start(sek * 1000, True)
+
+    def zeit_um(self):
+        if self.dialog is not None:
+            try:
+                self.dialog.close(None)
+            except Exception:
+                self.fertig(None)
+
+    def fertig(self, wahl):
+        self.zu_timer.stop()
+        self.dialog = None
+        antwort = wahl[1] if wahl else "behalten"
+        if not isinstance(antwort, str):
+            antwort = antwort.decode("utf-8") if isinstance(antwort, bytes) else str(antwort)
+        _schreibe(ANTWORT, antwort)
+        print("[dmxcsa-Updater] Auswahl: %s" % antwort)
+
+
+waechter = None
+
+
+def sessionstart(reason, session=None, **kwargs):
+    global waechter
+    if reason == 0 and session is not None and waechter is None:
+        waechter = Waechter(session)
+
+
+def menue(session, **kwargs):
+    # Liste jederzeit oeffnen: der Updater sammelt die Versionen und schreibt die Anfrage
+    subprocess.Popen("(/usr/bin/dmxcsa-update wahl) </dev/null >/dev/null 2>&1 &", shell=True)
+
+
+def Plugins(**kwargs):
+    return [
+        PluginDescriptor(where=PluginDescriptor.WHERE_SESSIONSTART, fnc=sessionstart),
+        PluginDescriptor(name="dmxcsa Version", description="dmxcsa-Version waehlen (Downgrade / neueste)",
+                         where=PluginDescriptor.WHERE_PLUGINMENU, fnc=menue),
+    ]
+MS_DATEI_ENDE_10
+  mkdir -p "$1/lib/systemd/system"
+  cat > "$1/lib/systemd/system/dmxcsa-updater.service" <<'MS_DATEI_ENDE_11'
+[Unit]
+Description=dmxcsa-Updater: dmxcsa beim Start pruefen und aktuell halten
+After=network-online.target enigma2.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+KillMode=process
+ExecStart=/etc/init.d/dmxcsa-updater start
+ExecStop=/etc/init.d/dmxcsa-updater stop
+
+[Install]
+WantedBy=multi-user.target
+MS_DATEI_ENDE_11
 }
 
-SUMMEN='284d95dc746e69d929c86d43524d18e70c2f32a191cb099665917251d9bb0c9c  usr/bin/dmxcsa-update
+SUMMEN='e8841b006402b603cd4694056139f340afd1227545a5b03067d46171ff18bc01  usr/bin/dmxcsa-update
 aec3fe35499705483b1060b89a98acee555e81dd8d8861154c6be18ca1449ddc  usr/bin/dmxcsa
 d76992a671a9e50d5e37104357c0aa7d0b79476e16e4bb716f11a1b506582d62  usr/lib/dmxcsa-installer/dmxcsa-auto
 ca7d0300dcd8b7e439282f1d30b92e90224f5167d7dd01434dc76017e35b34d5  usr/lib/dmxcsa-installer/feed.sh
 de9e04a172607fa5f0ee37949a3f2fda5f7c49c6ab518b247ce51b8e9a06f667  usr/lib/dmxcsa-installer/tv.sh
 ac630b4529f419409f830a1a1d69a272a3177aa6202eb7b63cf172afe3dc9d0f  etc/init.d/dmxcsa-updater
 e51a891e4d5a5d8881b654e9c60a9fa5e2f04b8d84d9f02c0350cd26f8c8ad84  etc/init.d/dmxcsa-depmod
-f7fcf17478fd4104b872d64561a8c1257e757692b8cf7488ce16e7f937788c31  etc/init.d/dmxcsa-meldung'
+f7fcf17478fd4104b872d64561a8c1257e757692b8cf7488ce16e7f937788c31  etc/init.d/dmxcsa-meldung
+86f374ac990e9c86bfb7fd1fdd317b7a8f1714a17abf2c5499ce4f1d5a10acbb  usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/__init__.py
+f435ce8ff85ee1aee763fe13129e64dd4e034f422e168321b9fac46d17a50eee  usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py
+fb7632320bb1dca72f3bee1712b06da3aa4f76c7c6509c6ee15f3f3bc451f078  lib/systemd/system/dmxcsa-updater.service'
 
 main() {
   echo ""
@@ -1548,18 +1795,27 @@ main() {
   fi
 
   alte_pakete_weg
+  PLUGIN=/usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py
+  if [ -f "$PLUGIN" ] && cmp -s "$tmp$PLUGIN" "$PLUGIN"; then GUI_NEU=0; else GUI_NEU=1; fi
   for f in $FILES; do
     mkdir -p "$ROOT/$(dirname "$f")"
-    cp "$tmp/$f" "$ROOT/$f.neu" && mv -f "$ROOT/$f.neu" "$ROOT/$f" && chmod 755 "$ROOT/$f"
+    cp "$tmp/$f" "$ROOT/$f.neu" && mv -f "$ROOT/$f.neu" "$ROOT/$f"
+    case "$f" in *.py|*.service|*/tv.sh) chmod 644 "$ROOT/$f" ;; *) chmod 755 "$ROOT/$f" ;; esac
   done
-  chmod 644 "$ROOT/usr/lib/dmxcsa-installer/tv.sh"
+  rm -f /usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/*.pyc /usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/*.pyo
   rm -rf "$tmp"
   mkdir -p /etc/dmxcsa-updater
   echo "$VERSION" > /etc/dmxcsa-updater/version
   say "Dateien installiert"
 
   rc_add dmxcsa-depmod 65 S
-  rc_add dmxcsa-updater 99 D
+  if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+    systemctl daemon-reload >/dev/null 2>&1
+    systemctl enable dmxcsa-updater.service >/dev/null 2>&1 && say "Start beim Booten: systemd"
+  else
+    rm -f /lib/systemd/system/dmxcsa-updater.service
+    rc_add dmxcsa-updater 99 D
+  fi
   /usr/bin/dmxcsa-update --setup-cron </dev/null 2>/dev/null | sed 's/^/  /'
 
   # Ohne cron: Stunden-Schleife sofort starten
@@ -1568,13 +1824,26 @@ main() {
     say "Stuendliche Pruefung gestartet (ohne cron)"
   fi
 
-  # Erste Pruefung im Hintergrund (Ergebnis als Meldung am Fernseher)
-  ( trap '' HUP; /usr/bin/dmxcsa-update --first ) </dev/null >/tmp/dmxcsa-updater.out 2>&1 &
+  # Erste Pruefung im Hintergrund. Neues Plugin -> GUI einmal neu starten, damit die Versionsliste geht.
+  ( trap '' HUP
+    if [ "$GUI_NEU" = 1 ]; then
+      sleep 2
+      if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+        systemctl restart enigma2
+      else
+        init 4; sleep 4; init 3
+      fi
+      i=0; while [ ! -f /tmp/dmxcsa-wahl.lebt ] && [ "$i" -lt 120 ]; do sleep 2; i=$((i+2)); done
+      sleep 5
+    fi
+    /usr/bin/dmxcsa-update --first ) </dev/null >/tmp/dmxcsa-updater.out 2>&1 &
   echo ""
+  [ "$GUI_NEU" = 1 ] && say "Die Bedienoberflaeche startet gleich EINMAL neu (ca. 20 s) - fuer die Versionsauswahl."
   say "Fertig. Die erste Pruefung laeuft, das Ergebnis kommt als Meldung am Fernseher."
   say "Danach prueft der Updater jede Stunde und bei jedem Start."
   say "Status:      dmxcsa-update --status"
   say "Protokoll:   /etc/dmxcsa-updater/update.log"
+  say "Version waehlen: Menue Erweiterungen -> dmxcsa Version  oder  dmxcsa-update wahl"
   say "Entfernen:   sh /tmp/i.sh remove"
   echo ""
 }

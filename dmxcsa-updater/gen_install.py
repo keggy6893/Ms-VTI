@@ -1,7 +1,10 @@
 import hashlib, os, re
-SRC='/home/claude/dmxup/pkg'
+SRC=os.environ.get('MS_SRC','/home/claude/dmxup/pkg')
 FILES=["usr/bin/dmxcsa-update","usr/bin/dmxcsa","usr/lib/dmxcsa-installer/dmxcsa-auto","usr/lib/dmxcsa-installer/feed.sh",
-       "usr/lib/dmxcsa-installer/tv.sh","etc/init.d/dmxcsa-updater","etc/init.d/dmxcsa-depmod","etc/init.d/dmxcsa-meldung"]
+       "usr/lib/dmxcsa-installer/tv.sh","etc/init.d/dmxcsa-updater","etc/init.d/dmxcsa-depmod","etc/init.d/dmxcsa-meldung",
+       "usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/__init__.py",
+       "usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py",
+       "lib/systemd/system/dmxcsa-updater.service"]
 old=open('/home/claude/dmxup/install.sh').read()
 # Teile aus dem bisherigen install.sh uebernehmen: say/fail, rc_add, rc_del, alte_pakete_weg, entfernen
 def block(name):
@@ -27,7 +30,7 @@ head='''#!/bin/sh
 # Haelt dmxcsa automatisch aktuell (stuendlich + beim Start). OSCam wird nicht angefasst.
 # Diese Datei ist automatisch erzeugt (gen_install.py) - alle Programmdateien stehen unten in schreibe_dateien().
 
-VERSION=1.0.8
+VERSION=1.0.9
 FILES="%s"
 ROOT=${DMXUP_ROOT:-}
 
@@ -61,18 +64,27 @@ main() {
   fi
 
   alte_pakete_weg
+  PLUGIN=/usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py
+  if [ -f "$PLUGIN" ] && cmp -s "$tmp$PLUGIN" "$PLUGIN"; then GUI_NEU=0; else GUI_NEU=1; fi
   for f in $FILES; do
     mkdir -p "$ROOT/$(dirname "$f")"
-    cp "$tmp/$f" "$ROOT/$f.neu" && mv -f "$ROOT/$f.neu" "$ROOT/$f" && chmod 755 "$ROOT/$f"
+    cp "$tmp/$f" "$ROOT/$f.neu" && mv -f "$ROOT/$f.neu" "$ROOT/$f"
+    case "$f" in *.py|*.service|*/tv.sh) chmod 644 "$ROOT/$f" ;; *) chmod 755 "$ROOT/$f" ;; esac
   done
-  chmod 644 "$ROOT/usr/lib/dmxcsa-installer/tv.sh"
+  rm -f /usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/*.pyc /usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/*.pyo
   rm -rf "$tmp"
   mkdir -p /etc/dmxcsa-updater
   echo "$VERSION" > /etc/dmxcsa-updater/version
   say "Dateien installiert"
 
   rc_add dmxcsa-depmod 65 S
-  rc_add dmxcsa-updater 99 D
+  if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+    systemctl daemon-reload >/dev/null 2>&1
+    systemctl enable dmxcsa-updater.service >/dev/null 2>&1 && say "Start beim Booten: systemd"
+  else
+    rm -f /lib/systemd/system/dmxcsa-updater.service
+    rc_add dmxcsa-updater 99 D
+  fi
   /usr/bin/dmxcsa-update --setup-cron </dev/null 2>/dev/null | sed 's/^/  /'
 
   # Ohne cron: Stunden-Schleife sofort starten
@@ -81,18 +93,31 @@ main() {
     say "Stuendliche Pruefung gestartet (ohne cron)"
   fi
 
-  # Erste Pruefung im Hintergrund (Ergebnis als Meldung am Fernseher)
-  ( trap '' HUP; /usr/bin/dmxcsa-update --first ) </dev/null >/tmp/dmxcsa-updater.out 2>&1 &
+  # Erste Pruefung im Hintergrund. Neues Plugin -> GUI einmal neu starten, damit die Versionsliste geht.
+  ( trap '' HUP
+    if [ "$GUI_NEU" = 1 ]; then
+      sleep 2
+      if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+        systemctl restart enigma2
+      else
+        init 4; sleep 4; init 3
+      fi
+      i=0; while [ ! -f /tmp/dmxcsa-wahl.lebt ] && [ "$i" -lt 120 ]; do sleep 2; i=$((i+2)); done
+      sleep 5
+    fi
+    /usr/bin/dmxcsa-update --first ) </dev/null >/tmp/dmxcsa-updater.out 2>&1 &
   echo ""
+  [ "$GUI_NEU" = 1 ] && say "Die Bedienoberflaeche startet gleich EINMAL neu (ca. 20 s) - fuer die Versionsauswahl."
   say "Fertig. Die erste Pruefung laeuft, das Ergebnis kommt als Meldung am Fernseher."
   say "Danach prueft der Updater jede Stunde und bei jedem Start."
   say "Status:      dmxcsa-update --status"
   say "Protokoll:   /etc/dmxcsa-updater/update.log"
+  say "Version waehlen: Menue Erweiterungen -> dmxcsa Version  oder  dmxcsa-update wahl"
   say "Entfernen:   sh /tmp/i.sh remove"
   echo ""
 }
 
 main "$@"
 '''
-open('/home/claude/dmxup/install-1.0.8.sh','w').write(head+body+schreibe+summen+main)
+open(os.environ.get('MS_OUT','/home/claude/dmxup/install-1.0.9.sh'),'w').write(head+body+schreibe+summen+main)
 print("ok", len(head+body+schreibe+summen+main), "Bytes")
