@@ -163,10 +163,23 @@ def menue(session, **kwargs):
 
 def monitor(session, **kwargs):
     try:
-        from .monitor import DmxcsaMonitor
+        try:
+            from .monitor import DmxcsaMonitor
+        except Exception:
+            from Plugins.Extensions.DmxcsaUpdater.monitor import DmxcsaMonitor
+        session.open(DmxcsaMonitor)
     except Exception:
-        from Plugins.Extensions.DmxcsaUpdater.monitor import DmxcsaMonitor
-    session.open(DmxcsaMonitor)
+        import traceback
+        fehler = traceback.format_exc()
+        print("[dmxcsa-Updater] Monitor: %s" % fehler)
+        try:
+            with open("/tmp/dmxcsa-monitor.log", "a") as f:
+                f.write("MONITOR-START-FEHLER\n%s\n" % fehler)
+            from Screens.MessageBox import MessageBox
+            session.open(MessageBox, _s("dmxcsa Monitor konnte nicht starten.\n\n%s\n\nDetails: /tmp/dmxcsa-monitor.log" % fehler.strip().splitlines()[-1]),
+                         MessageBox.TYPE_ERROR, timeout=20)
+        except Exception:
+            pass
 
 
 def Plugins(**kwargs):

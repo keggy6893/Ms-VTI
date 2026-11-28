@@ -9,7 +9,7 @@
 # Haelt dmxcsa automatisch aktuell (stuendlich + beim Start). OSCam wird nicht angefasst.
 # Diese Datei ist automatisch erzeugt (gen_install.py) - alle Programmdateien stehen unten in schreibe_dateien().
 
-VERSION=1.0.15
+VERSION=1.0.16
 FILES="usr/bin/dmxcsa-update usr/bin/dmxcsa usr/lib/dmxcsa-installer/dmxcsa-auto usr/lib/dmxcsa-installer/feed.sh usr/lib/dmxcsa-installer/tv.sh etc/init.d/dmxcsa-updater etc/init.d/dmxcsa-depmod etc/init.d/dmxcsa-meldung usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/__init__.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/layout.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/monitor.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/bilder.py lib/systemd/system/dmxcsa-updater.service"
 ROOT=${DMXUP_ROOT:-}
 
@@ -62,7 +62,7 @@ schreibe_dateien() { # zielverzeichnis
   mkdir -p "$1/usr/bin"
   cat > "$1/usr/bin/dmxcsa-update" <<'MS_DATEI_ENDE_1'
 #!/bin/sh
-# dmxcsa-Updater 1.0.15: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
+# dmxcsa-Updater 1.0.16: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
 # Braucht nur wget (kein curl).
 #   --first       direkt nach der ipk-Installation (installiert ggf. + Neustart wie das Original)
 #   --install     nur installieren, kein Neustart
@@ -1827,10 +1827,23 @@ def menue(session, **kwargs):
 
 def monitor(session, **kwargs):
     try:
-        from .monitor import DmxcsaMonitor
+        try:
+            from .monitor import DmxcsaMonitor
+        except Exception:
+            from Plugins.Extensions.DmxcsaUpdater.monitor import DmxcsaMonitor
+        session.open(DmxcsaMonitor)
     except Exception:
-        from Plugins.Extensions.DmxcsaUpdater.monitor import DmxcsaMonitor
-    session.open(DmxcsaMonitor)
+        import traceback
+        fehler = traceback.format_exc()
+        print("[dmxcsa-Updater] Monitor: %s" % fehler)
+        try:
+            with open("/tmp/dmxcsa-monitor.log", "a") as f:
+                f.write("MONITOR-START-FEHLER\n%s\n" % fehler)
+            from Screens.MessageBox import MessageBox
+            session.open(MessageBox, _s("dmxcsa Monitor konnte nicht starten.\n\n%s\n\nDetails: /tmp/dmxcsa-monitor.log" % fehler.strip().splitlines()[-1]),
+                         MessageBox.TYPE_ERROR, timeout=20)
+        except Exception:
+            pass
 
 
 def Plugins(**kwargs):
@@ -1974,6 +1987,22 @@ def lese_proc(text=None):
     if m:
         d["keys"] = m.group(1).strip()
     return d
+
+
+PY2 = str is bytes
+
+
+def txt(x):
+    """Text fuer enigma2: Python 2 braucht UTF-8-Bytes (str), Python 3 str."""
+    if x is None:
+        return ""
+    if PY2:
+        if isinstance(x, unicode):  # noqa: F821 (nur Python 2)
+            return x.encode("utf-8")
+        return x if isinstance(x, str) else str(x)
+    if isinstance(x, bytes):
+        return x.decode("utf-8", "replace")
+    return x if isinstance(x, str) else str(x)
 
 
 def tausender(n):
@@ -2257,8 +2286,8 @@ if E2:
                                          s(30), s(75), s(940), s(415), s(17),
                                          s(30), s(500), s(940), s(28), s(15))
             Screen.__init__(self, session)
-            self["titel"] = Label(titel)
-            self["text"] = ScrollLabel(text)
+            self["titel"] = Label(txt(titel))
+            self["text"] = ScrollLabel(txt(text))
             self["hilfe"] = Label("▲▼ blättern  ·  OK / EXIT schließen")
             self["actions"] = ActionMap(["OkCancelActions", "DirectionActions"], {
                 "ok": self.close, "cancel": self.close,
@@ -2281,18 +2310,41 @@ if E2:
                 self[n] = Label("")
             self["actions"] = ActionMap(["OkCancelActions", "ColorActions"], {
                 "ok": self.close, "cancel": self.close, "red": self.close,
-                "green": self.version, "yellow": self.protokoll, "blue": self.updater}, -1)
+                "green": lambda: self.sicher(self.version), "yellow": lambda: self.sicher(self.protokoll), "blue": lambda: self.sicher(self.updater)}, -1)
             self.timer = eTimer()
             try:
-                self.timer.callback.append(self.tick)
+                self.timer.callback.append(self.tick_sicher)
             except AttributeError:
-                self.timer_conn = self.timer.timeout.connect(self.tick)
+                self.timer_conn = self.timer.timeout.connect(self.tick_sicher)
             self.onLayoutFinish.append(self.start)
             self.onClose.append(self.timer.stop)
 
         def start(self):
-            self.tick()
+            self.sicher(self.tick)
             self.timer.start(2000, False)
+
+        def sicher(self, fn, *a):
+            """Fehler im Monitor duerfen enigma2 nie abstuerzen lassen."""
+            try:
+                return fn(*a)
+            except Exception:
+                import traceback
+                fehler = traceback.format_exc()
+                try:
+                    with open(MONLOG, "a") as f:
+                        f.write("MONITOR-FEHLER %s\n%s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), fehler))
+                except Exception:
+                    pass
+                try:
+                    self["subline"].setText(txt("Anzeigefehler – Details: Gelb (Fehlerprotokoll)"))
+                except Exception:
+                    pass
+                if not getattr(self, "gemeldet", False):
+                    self.gemeldet = True
+                    self.aw.ereignisse.append(txt("MONITOR-FEHLER: " + fehler.strip().splitlines()[-1]))
+
+        def tick_sicher(self):
+            self.sicher(self.tick)
 
         def img(self, w, name):
             if self.cache.get(w) != name:
@@ -2300,6 +2352,7 @@ if E2:
                 _pix(self[w], "%s/%s_%s.png" % (IMGDIR, name, self.res))
 
         def setz(self, w, text):
+            text = txt(text)
             if self.cache.get("t" + w) != text:
                 self.cache["t" + w] = text
                 self[w].setText(text)
@@ -2313,8 +2366,11 @@ if E2:
         def sender(self):
             try:
                 srv = self.session.nav.getCurrentService()
-                n = srv and srv.info() and srv.info().getName() or ""
-                return n.replace("\xc2\x86", "").replace("\xc2\x87", "").replace(u"\x86", "").replace(u"\x87", "") if n else ""
+                n = txt(srv and srv.info() and srv.info().getName() or "")
+                # Steuerzeichen der Sendernamen (Hervorhebung) entfernen
+                for z in ("\xc2\x86", "\xc2\x87") if PY2 else (u"\x86", u"\x87"):
+                    n = n.replace(z, "")
+                return n.strip()
             except Exception:
                 return ""
 
@@ -3598,7 +3654,7 @@ WantedBy=multi-user.target
 MS_DATEI_ENDE_14
 }
 
-SUMMEN='16ffb2fab1dda98a104314a404eb6001a28805da1098371ec1431abfbd5455b2  usr/bin/dmxcsa-update
+SUMMEN='f93f27071a14afc45b39a42e977cf08980660e809dafe15f94ac3c5b15549b6a  usr/bin/dmxcsa-update
 aec3fe35499705483b1060b89a98acee555e81dd8d8861154c6be18ca1449ddc  usr/bin/dmxcsa
 ea52a3c2953b7e911fd0c7179f78dbfa083760f109c04d9df5c6282bb3558241  usr/lib/dmxcsa-installer/dmxcsa-auto
 ca7d0300dcd8b7e439282f1d30b92e90224f5167d7dd01434dc76017e35b34d5  usr/lib/dmxcsa-installer/feed.sh
@@ -3607,9 +3663,9 @@ ac630b4529f419409f830a1a1d69a272a3177aa6202eb7b63cf172afe3dc9d0f  etc/init.d/dmx
 e51a891e4d5a5d8881b654e9c60a9fa5e2f04b8d84d9f02c0350cd26f8c8ad84  etc/init.d/dmxcsa-depmod
 f7fcf17478fd4104b872d64561a8c1257e757692b8cf7488ce16e7f937788c31  etc/init.d/dmxcsa-meldung
 86f374ac990e9c86bfb7fd1fdd317b7a8f1714a17abf2c5499ce4f1d5a10acbb  usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/__init__.py
-efb9b70564f739688533bccdb2fb49383784f6ed2c200cf5cf5e4281f19ac009  usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py
+935a13aa9244700d9a2134576cf16ec2bbc134142a51d55269d8b5d2e415f0af  usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py
 b77bfd1ea1f1aed3bd26647cbacf40b1ec2a062a846c662b65062d3633c7792b  usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/layout.py
-014ec82bcfe63bad950c1094e27975b41328cf540e6d8e022a25f8e74d06e16e  usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/monitor.py
+7dc948735c38f2e8f1881ff358b8d0accc801c51f0d89318731830f4f2431640  usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/monitor.py
 a611e3a7be878e95ed8b733616fc8841ed48957edd6bc8955a5e5ab38f754a35  usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/bilder.py
 fb7632320bb1dca72f3bee1712b06da3aa4f76c7c6509c6ee15f3f3bc451f078  lib/systemd/system/dmxcsa-updater.service'
 

@@ -77,6 +77,22 @@ def lese_proc(text=None):
     return d
 
 
+PY2 = str is bytes
+
+
+def txt(x):
+    """Text fuer enigma2: Python 2 braucht UTF-8-Bytes (str), Python 3 str."""
+    if x is None:
+        return ""
+    if PY2:
+        if isinstance(x, unicode):  # noqa: F821 (nur Python 2)
+            return x.encode("utf-8")
+        return x if isinstance(x, str) else str(x)
+    if isinstance(x, bytes):
+        return x.decode("utf-8", "replace")
+    return x if isinstance(x, str) else str(x)
+
+
 def tausender(n):
     return "{:,}".format(int(n)).replace(",", ".")
 
@@ -358,8 +374,8 @@ if E2:
                                          s(30), s(75), s(940), s(415), s(17),
                                          s(30), s(500), s(940), s(28), s(15))
             Screen.__init__(self, session)
-            self["titel"] = Label(titel)
-            self["text"] = ScrollLabel(text)
+            self["titel"] = Label(txt(titel))
+            self["text"] = ScrollLabel(txt(text))
             self["hilfe"] = Label("▲▼ blättern  ·  OK / EXIT schließen")
             self["actions"] = ActionMap(["OkCancelActions", "DirectionActions"], {
                 "ok": self.close, "cancel": self.close,
@@ -382,18 +398,41 @@ if E2:
                 self[n] = Label("")
             self["actions"] = ActionMap(["OkCancelActions", "ColorActions"], {
                 "ok": self.close, "cancel": self.close, "red": self.close,
-                "green": self.version, "yellow": self.protokoll, "blue": self.updater}, -1)
+                "green": lambda: self.sicher(self.version), "yellow": lambda: self.sicher(self.protokoll), "blue": lambda: self.sicher(self.updater)}, -1)
             self.timer = eTimer()
             try:
-                self.timer.callback.append(self.tick)
+                self.timer.callback.append(self.tick_sicher)
             except AttributeError:
-                self.timer_conn = self.timer.timeout.connect(self.tick)
+                self.timer_conn = self.timer.timeout.connect(self.tick_sicher)
             self.onLayoutFinish.append(self.start)
             self.onClose.append(self.timer.stop)
 
         def start(self):
-            self.tick()
+            self.sicher(self.tick)
             self.timer.start(2000, False)
+
+        def sicher(self, fn, *a):
+            """Fehler im Monitor duerfen enigma2 nie abstuerzen lassen."""
+            try:
+                return fn(*a)
+            except Exception:
+                import traceback
+                fehler = traceback.format_exc()
+                try:
+                    with open(MONLOG, "a") as f:
+                        f.write("MONITOR-FEHLER %s\n%s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), fehler))
+                except Exception:
+                    pass
+                try:
+                    self["subline"].setText(txt("Anzeigefehler – Details: Gelb (Fehlerprotokoll)"))
+                except Exception:
+                    pass
+                if not getattr(self, "gemeldet", False):
+                    self.gemeldet = True
+                    self.aw.ereignisse.append(txt("MONITOR-FEHLER: " + fehler.strip().splitlines()[-1]))
+
+        def tick_sicher(self):
+            self.sicher(self.tick)
 
         def img(self, w, name):
             if self.cache.get(w) != name:
@@ -401,6 +440,7 @@ if E2:
                 _pix(self[w], "%s/%s_%s.png" % (IMGDIR, name, self.res))
 
         def setz(self, w, text):
+            text = txt(text)
             if self.cache.get("t" + w) != text:
                 self.cache["t" + w] = text
                 self[w].setText(text)
@@ -414,8 +454,11 @@ if E2:
         def sender(self):
             try:
                 srv = self.session.nav.getCurrentService()
-                n = srv and srv.info() and srv.info().getName() or ""
-                return n.replace("\xc2\x86", "").replace("\xc2\x87", "").replace(u"\x86", "").replace(u"\x87", "") if n else ""
+                n = txt(srv and srv.info() and srv.info().getName() or "")
+                # Steuerzeichen der Sendernamen (Hervorhebung) entfernen
+                for z in ("\xc2\x86", "\xc2\x87") if PY2 else (u"\x86", u"\x87"):
+                    n = n.replace(z, "")
+                return n.strip()
             except Exception:
                 return ""
 
