@@ -56,18 +56,22 @@ detect_ext() {
 http_get() {
   local url=$1 dest=$2
   local code
-  if command -v curl >/dev/null 2>&1; then   # sonst wget (ohne curl)
-     code=$(curl -kfsSL --retry 3 --retry-delay 1 -A dmxcsa -o "$dest" -w '%{http_code}' "$url") || true
-  elif command -v wget >/dev/null 2>&1; then
+  code=000
+  command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || die "curl oder wget wird benötigt."
+  if command -v curl >/dev/null 2>&1; then   # kurz versuchen, bei Fehler wget
+     code=$(curl -kfsSL --connect-timeout 15 --max-time 120 --retry 1 --retry-delay 1 -A dmxcsa -o "$dest" -w '%{http_code}' "$url" 2>/dev/null) || true
+     [[ $code == 200 && -s $dest ]] || code=000
+  fi
+  if [[ $code != 200 ]] && command -v wget >/dev/null 2>&1; then
+     [[ -n $(command -v curl) ]] && printf '%s\n' "curl ohne Erfolg, versuche wget ..."
      local wo="-T 30"
-     wget --version 2>/dev/null | grep -q 'GNU Wget' && wo="-t 3 -T 30"
+     wget --version 2>/dev/null | grep -q 'GNU Wget' && wo="-t 2 -T 30"
+     rm -f "$dest"
      if wget -q $wo -O "$dest" -U dmxcsa "$url"; then
         code=200
      else
         code=000
      fi
-  else
-     die "curl oder wget wird benötigt."
   fi
   [[ $code == 200 ]] || die "Download fehlgeschlagen (HTTP ${code}): ${url}"
   [[ -s $dest ]] || die "Download ist leer: ${url}"

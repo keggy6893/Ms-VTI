@@ -1,5 +1,5 @@
 #!/bin/sh
-# dmxcsa-Updater 1.0.9: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
+# dmxcsa-Updater 1.0.10: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
 # Braucht nur wget (kein curl).
 #   --first       direkt nach der ipk-Installation (installiert ggf. + Neustart wie das Original)
 #   --install     nur installieren, kein Neustart
