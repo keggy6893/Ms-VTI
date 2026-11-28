@@ -9,7 +9,7 @@
 # Haelt dmxcsa automatisch aktuell (stuendlich + beim Start). OSCam wird nicht angefasst.
 # Diese Datei ist automatisch erzeugt (gen_install.py) - alle Programmdateien stehen unten in schreibe_dateien().
 
-VERSION=1.0.10
+VERSION=1.0.11
 FILES="usr/bin/dmxcsa-update usr/bin/dmxcsa usr/lib/dmxcsa-installer/dmxcsa-auto usr/lib/dmxcsa-installer/feed.sh usr/lib/dmxcsa-installer/tv.sh etc/init.d/dmxcsa-updater etc/init.d/dmxcsa-depmod etc/init.d/dmxcsa-meldung usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/__init__.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py lib/systemd/system/dmxcsa-updater.service"
 ROOT=${DMXUP_ROOT:-}
 
@@ -61,7 +61,7 @@ schreibe_dateien() { # zielverzeichnis
   mkdir -p "$1/usr/bin"
   cat > "$1/usr/bin/dmxcsa-update" <<'MS_DATEI_ENDE_1'
 #!/bin/sh
-# dmxcsa-Updater 1.0.10: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
+# dmxcsa-Updater 1.0.11: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
 # Braucht nur wget (kein curl).
 #   --first       direkt nach der ipk-Installation (installiert ggf. + Neustart wie das Original)
 #   --install     nur installieren, kein Neustart
@@ -1079,20 +1079,16 @@ http_get() {
   local code
   code=000
   command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || die "curl oder wget wird benötigt."
-  if command -v curl >/dev/null 2>&1; then   # kurz versuchen, bei Fehler wget
-     code=$(curl -kfsSL --connect-timeout 15 --max-time 120 --retry 1 --retry-delay 1 -A dmxcsa -o "$dest" -w '%{http_code}' "$url" 2>/dev/null) || true
-     [[ $code == 200 && -s $dest ]] || code=000
+  if command -v wget >/dev/null 2>&1; then   # wget zuerst, curl nur als Notloesung
+     local wo="-T 20"
+     wget --version 2>/dev/null | grep -q 'GNU Wget' && wo="-t 2 -T 20"
+     if wget -q $wo -O "$dest" -U dmxcsa "$url" && [[ -s $dest ]]; then code=200; fi
   fi
-  if [[ $code != 200 ]] && command -v wget >/dev/null 2>&1; then
-     [[ -n $(command -v curl) ]] && printf '%s\n' "curl ohne Erfolg, versuche wget ..."
-     local wo="-T 30"
-     wget --version 2>/dev/null | grep -q 'GNU Wget' && wo="-t 2 -T 30"
+  if [[ $code != 200 ]] && command -v curl >/dev/null 2>&1; then
+     command -v wget >/dev/null 2>&1 && printf '%s\n' "wget ohne Erfolg, versuche curl ..."
      rm -f "$dest"
-     if wget -q $wo -O "$dest" -U dmxcsa "$url"; then
-        code=200
-     else
-        code=000
-     fi
+     code=$(curl -kfsSL --connect-timeout 10 --max-time 60 -A dmxcsa -o "$dest" -w '%{http_code}' "$url" 2>/dev/null) || true
+     [[ $code == 200 && -s $dest ]] || code=000
   fi
   [[ $code == 200 ]] || die "Download fehlgeschlagen (HTTP ${code}): ${url}"
   [[ -s $dest ]] || die "Download ist leer: ${url}"
@@ -1765,9 +1761,9 @@ WantedBy=multi-user.target
 MS_DATEI_ENDE_11
 }
 
-SUMMEN='772638ead3b816ff82508b9794420c0920285b4f5bcff51329c5b35cf799da32  usr/bin/dmxcsa-update
+SUMMEN='d2138df45db995f85cd04b820e5d21e5a86e991a4e2c339d052e5445ab6a2435  usr/bin/dmxcsa-update
 aec3fe35499705483b1060b89a98acee555e81dd8d8861154c6be18ca1449ddc  usr/bin/dmxcsa
-8403241b0573eb74d102bae693ae2e601943744d9441a3cc0da33a1b8d77d6c7  usr/lib/dmxcsa-installer/dmxcsa-auto
+7e56617fed35a01f6e5f61f9c519226df62d963ef72014d4ec7e4cedc078c011  usr/lib/dmxcsa-installer/dmxcsa-auto
 ca7d0300dcd8b7e439282f1d30b92e90224f5167d7dd01434dc76017e35b34d5  usr/lib/dmxcsa-installer/feed.sh
 de9e04a172607fa5f0ee37949a3f2fda5f7c49c6ab518b247ce51b8e9a06f667  usr/lib/dmxcsa-installer/tv.sh
 ac630b4529f419409f830a1a1d69a272a3177aa6202eb7b63cf172afe3dc9d0f  etc/init.d/dmxcsa-updater

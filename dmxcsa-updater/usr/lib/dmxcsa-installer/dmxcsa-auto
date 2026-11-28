@@ -58,20 +58,16 @@ http_get() {
   local code
   code=000
   command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || die "curl oder wget wird benötigt."
-  if command -v curl >/dev/null 2>&1; then   # kurz versuchen, bei Fehler wget
-     code=$(curl -kfsSL --connect-timeout 15 --max-time 120 --retry 1 --retry-delay 1 -A dmxcsa -o "$dest" -w '%{http_code}' "$url" 2>/dev/null) || true
-     [[ $code == 200 && -s $dest ]] || code=000
+  if command -v wget >/dev/null 2>&1; then   # wget zuerst, curl nur als Notloesung
+     local wo="-T 20"
+     wget --version 2>/dev/null | grep -q 'GNU Wget' && wo="-t 2 -T 20"
+     if wget -q $wo -O "$dest" -U dmxcsa "$url" && [[ -s $dest ]]; then code=200; fi
   fi
-  if [[ $code != 200 ]] && command -v wget >/dev/null 2>&1; then
-     [[ -n $(command -v curl) ]] && printf '%s\n' "curl ohne Erfolg, versuche wget ..."
-     local wo="-T 30"
-     wget --version 2>/dev/null | grep -q 'GNU Wget' && wo="-t 2 -T 30"
+  if [[ $code != 200 ]] && command -v curl >/dev/null 2>&1; then
+     command -v wget >/dev/null 2>&1 && printf '%s\n' "wget ohne Erfolg, versuche curl ..."
      rm -f "$dest"
-     if wget -q $wo -O "$dest" -U dmxcsa "$url"; then
-        code=200
-     else
-        code=000
-     fi
+     code=$(curl -kfsSL --connect-timeout 10 --max-time 60 -A dmxcsa -o "$dest" -w '%{http_code}' "$url" 2>/dev/null) || true
+     [[ $code == 200 && -s $dest ]] || code=000
   fi
   [[ $code == 200 ]] || die "Download fehlgeschlagen (HTTP ${code}): ${url}"
   [[ -s $dest ]] || die "Download ist leer: ${url}"
