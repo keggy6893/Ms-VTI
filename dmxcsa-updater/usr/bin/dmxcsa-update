@@ -1,5 +1,5 @@
 #!/bin/sh
-# dmxcsa-Updater 1.0.2: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
+# dmxcsa-Updater 1.0.3: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
 # Braucht nur wget (kein curl).
 #   --first       direkt nach der ipk-Installation (installiert ggf. + Neustart wie das Original)
 #   --install     nur installieren, kein Neustart
@@ -23,6 +23,8 @@ log() { echo "$(date '+%F %T') $*" >> "$LOG"; echo "$*"; }
 [ -f /usr/lib/dmxcsa-installer/tv.sh ] && . /usr/lib/dmxcsa-installer/tv.sh
 command -v tv >/dev/null 2>&1 || tv() { return 1; }
 command -v wget >/dev/null 2>&1 || { echo "wget fehlt"; exit 1; }
+# Zeitlimit; GNU-wget wuerde sonst bis zu 20 Mal wiederholen
+if wget --version 2>/dev/null | grep -q 'GNU Wget'; then WOPT="-t 3 -T 20"; else WOPT="-T 20"; fi
 
 st_get() { sed -n "s/^$1=//p" "$ST" 2>/dev/null | tail -n 1; }
 st_set() {
@@ -32,7 +34,7 @@ norm() { echo "$1" | sed 's/^[vV]//; s/~/-/g; s/[: ]//g'; }
 aktiv_version() { head -n 1 /proc/dmxcsa 2>/dev/null | awk '{ print $2 }' | sed 's/:$//'; }
 aktiv() { grep -q 'enabled=1' /proc/dmxcsa 2>/dev/null; }
 neu_version() {
-  wget -q -T 25 -U dmxcsa-updater -O - "$API" 2>/dev/null | tr ',' '\n' | grep '"tag_name"' | head -n 1 \
+  wget -q $WOPT -U dmxcsa-updater -O - "$API" 2>/dev/null | tr ',' '\n' | grep '"tag_name"' | head -n 1 \
     | sed 's/.*"tag_name"[^"]*"\([^"]*\)".*/\1/'
 }
 ist_atv() { grep -qiE 'openatv' /etc/issue /etc/image-version 2>/dev/null; }

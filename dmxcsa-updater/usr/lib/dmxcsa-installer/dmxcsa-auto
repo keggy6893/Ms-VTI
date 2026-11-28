@@ -58,7 +58,9 @@ http_get() {
   if command -v curl >/dev/null 2>&1; then   # sonst wget (ohne curl)
      code=$(curl -kfsSL --retry 3 --retry-delay 1 -A dmxcsa -o "$dest" -w '%{http_code}' "$url") || true
   elif command -v wget >/dev/null 2>&1; then
-     if wget -q -O "$dest" -U dmxcsa "$url"; then
+     local wo="-T 30"
+     wget --version 2>/dev/null | grep -q 'GNU Wget' && wo="-t 3 -T 30"
+     if wget -q $wo -O "$dest" -U dmxcsa "$url"; then
         code=200
      else
         code=000
