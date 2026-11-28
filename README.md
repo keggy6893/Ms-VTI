@@ -24,11 +24,11 @@ Für alle, die **nur** dmxcsa automatisch aktualisieren wollen. OSCam, Config un
 
 **Installieren / aktualisieren:**
 ```
-wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@822b7d7/dmxcsa-updater/install.sh && sh /tmp/i.sh
+wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@c69f797/dmxcsa-updater/install.sh && sh /tmp/i.sh
 ```
 **Entfernen** (das dmxcsa-Modul bleibt):
 ```
-wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@822b7d7/dmxcsa-updater/install.sh && sh /tmp/i.sh remove
+wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@c69f797/dmxcsa-updater/install.sh && sh /tmp/i.sh remove
 ```
 - prüft **jede Stunde** und bei jedem Start, installiert neue dmxcsa-Versionen (openATV-Feed oder GitHub)
 - fehlt das Modul (z. B. nach Kernel-Update), wird es installiert
