@@ -1,5 +1,5 @@
 #!/bin/sh
-# dmxcsa-Updater 1.0.12: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
+# dmxcsa-Updater 1.0.13: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
 # Braucht nur wget (kein curl).
 #   --first       direkt nach der ipk-Installation (installiert ggf. + Neustart wie das Original)
 #   --install     nur installieren, kein Neustart
@@ -36,7 +36,7 @@ st_set() {
   touch "$ST"; grep -v "^$1=" "$ST" > "$ST.tmp" 2>/dev/null; echo "$1=$2" >> "$ST.tmp"; mv -f "$ST.tmp" "$ST"
 }
 norm() { echo "$1" | sed 's/^[vV]//; s/~/-/g; s/[: ]//g'; }
-aktiv_version() { head -n 1 /proc/dmxcsa 2>/dev/null | awk '{ print $2 }' | sed 's/:$//'; }
+aktiv_version() { head -n 1 /proc/dmxcsa 2>/dev/null | sed -n 's/^dmxcsa \([^:]*\):.*/\1/p' | sed 's/^ *//; s/ *$//; s/  */-/g'; }
 aktiv() { grep -q 'enabled=1' /proc/dmxcsa 2>/dev/null; }
 neu_version() {
   wget -q $WOPT -U dmxcsa-updater -O - "$API" 2>/dev/null | tr ',' '\n' | grep '"tag_name"' | head -n 1 \
@@ -196,11 +196,13 @@ auswahl() { # kopfzeilen (mit \n getrennt)
   akt=$(norm "$(aktiv_version)"); prev=$(st_get PREV); fest=$(st_get FEST)
   neueste=$(norm "$(head -n 1 /tmp/dmxcsa-tags.txt)")
   e="[\"${akt:-aktuelle Version} behalten\", \"läuft\", \"behalten\"]"
+  nz=""   # festgehalten: die neueste Version hebt das Festhalten auf (ein Eintrag statt zwei)
   if [ -n "$fest" ] && [ "$akt" != "$neueste" ]; then
-    e="$e, [\"Neueste $neueste + Auto-Update\", \"\", \"neu\"]"
+    e="$e, [\"$neueste\", \"neueste + Auto-Update\", \"neu\"]"; nz=1
   fi
   while read -r x; do
     v=$(norm "$x"); [ "$v" = "$akt" ] && continue
+    [ -n "$nz" ] && [ "$v" = "$neueste" ] && continue
     z=""; [ "$v" = "$neueste" ] && z="neueste"; [ -n "$prev" ] && [ "$v" = "$prev" ] && z="vorher installiert"
     e="$e, [\"$v\", \"$z\", \"$v\"]"
   done < /tmp/dmxcsa-tags.txt

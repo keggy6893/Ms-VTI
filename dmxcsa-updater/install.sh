@@ -9,7 +9,7 @@
 # Haelt dmxcsa automatisch aktuell (stuendlich + beim Start). OSCam wird nicht angefasst.
 # Diese Datei ist automatisch erzeugt (gen_install.py) - alle Programmdateien stehen unten in schreibe_dateien().
 
-VERSION=1.0.12
+VERSION=1.0.13
 FILES="usr/bin/dmxcsa-update usr/bin/dmxcsa usr/lib/dmxcsa-installer/dmxcsa-auto usr/lib/dmxcsa-installer/feed.sh usr/lib/dmxcsa-installer/tv.sh etc/init.d/dmxcsa-updater etc/init.d/dmxcsa-depmod etc/init.d/dmxcsa-meldung usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/__init__.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py lib/systemd/system/dmxcsa-updater.service"
 ROOT=${DMXUP_ROOT:-}
 
@@ -61,7 +61,7 @@ schreibe_dateien() { # zielverzeichnis
   mkdir -p "$1/usr/bin"
   cat > "$1/usr/bin/dmxcsa-update" <<'MS_DATEI_ENDE_1'
 #!/bin/sh
-# dmxcsa-Updater 1.0.12: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
+# dmxcsa-Updater 1.0.13: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
 # Braucht nur wget (kein curl).
 #   --first       direkt nach der ipk-Installation (installiert ggf. + Neustart wie das Original)
 #   --install     nur installieren, kein Neustart
@@ -98,7 +98,7 @@ st_set() {
   touch "$ST"; grep -v "^$1=" "$ST" > "$ST.tmp" 2>/dev/null; echo "$1=$2" >> "$ST.tmp"; mv -f "$ST.tmp" "$ST"
 }
 norm() { echo "$1" | sed 's/^[vV]//; s/~/-/g; s/[: ]//g'; }
-aktiv_version() { head -n 1 /proc/dmxcsa 2>/dev/null | awk '{ print $2 }' | sed 's/:$//'; }
+aktiv_version() { head -n 1 /proc/dmxcsa 2>/dev/null | sed -n 's/^dmxcsa \([^:]*\):.*/\1/p' | sed 's/^ *//; s/ *$//; s/  */-/g'; }
 aktiv() { grep -q 'enabled=1' /proc/dmxcsa 2>/dev/null; }
 neu_version() {
   wget -q $WOPT -U dmxcsa-updater -O - "$API" 2>/dev/null | tr ',' '\n' | grep '"tag_name"' | head -n 1 \
@@ -258,11 +258,13 @@ auswahl() { # kopfzeilen (mit \n getrennt)
   akt=$(norm "$(aktiv_version)"); prev=$(st_get PREV); fest=$(st_get FEST)
   neueste=$(norm "$(head -n 1 /tmp/dmxcsa-tags.txt)")
   e="[\"${akt:-aktuelle Version} behalten\", \"läuft\", \"behalten\"]"
+  nz=""   # festgehalten: die neueste Version hebt das Festhalten auf (ein Eintrag statt zwei)
   if [ -n "$fest" ] && [ "$akt" != "$neueste" ]; then
-    e="$e, [\"Neueste $neueste + Auto-Update\", \"\", \"neu\"]"
+    e="$e, [\"$neueste\", \"neueste + Auto-Update\", \"neu\"]"; nz=1
   fi
   while read -r x; do
     v=$(norm "$x"); [ "$v" = "$akt" ] && continue
+    [ -n "$nz" ] && [ "$v" = "$neueste" ] && continue
     z=""; [ "$v" = "$neueste" ] && z="neueste"; [ -n "$prev" ] && [ "$v" = "$prev" ] && z="vorher installiert"
     e="$e, [\"$v\", \"$z\", \"$v\"]"
   done < /tmp/dmxcsa-tags.txt
@@ -1492,22 +1494,39 @@ _sid() {
   if [ -n "$sid" ]; then sidarg="&sessionid=$sid"; else sidarg=""; fi
 }
 
+# Ohne OpenWebif (z. B. DreamOS): Meldung ueber das Plugin DmxcsaUpdater.
+# Das Plugin erneuert /tmp/dmxcsa-wahl.lebt alle 3 s und liest /tmp/dmxcsa-meldung.txt
+# (1. Zeile "TYP SEKUNDEN", danach der Text).
+_plugin_da() {
+  [ -f /tmp/dmxcsa-wahl.lebt ] || return 1
+  a=$(stat -c %Y /tmp/dmxcsa-wahl.lebt 2>/dev/null) || return 0
+  [ $(( $(date +%s) - a )) -lt 20 ]
+}
+
+_plugin_meldung() {
+  _plugin_da || return 1
+  { echo "$1 ${3:-0}"; printf '%s\n' "$2"; } > /tmp/dmxcsa-meldung.txt.tmp && mv -f /tmp/dmxcsa-meldung.txt.tmp /tmp/dmxcsa-meldung.txt
+}
+
 tv() {
   _sid
   r=$(_webif "message?text=$(urlenc "$2")&type=$1&timeout=${3:-0}$sidarg")
-  case $r in *[Tt]rue*) return 0 ;; *) echo "Hinweis: TV-Meldung nicht moeglich."; return 1 ;; esac
+  case $r in *[Tt]rue*) return 0 ;; esac
+  _plugin_meldung "$1" "$2" "$3" && return 0
+  echo "Hinweis: TV-Meldung nicht moeglich."; return 1
 }
 
 tvzu() {
   _sid
-  _webif "remotecontrol?command=174$sidarg" >/dev/null || echo "Hinweis: Meldung nicht geschlossen."
-  sleep 3
+  if [ -n "$(_webif "remotecontrol?command=174$sidarg")" ]; then sleep 3; return 0; fi
+  if _plugin_da; then : > /tmp/dmxcsa-meldung.zu; sleep 4; return 0; fi
+  echo "Hinweis: Meldung nicht geschlossen."
 }
 
 neustart() {
   _sid
-  _webif "powerstate?newstate=2$sidarg" >/dev/null
-  sleep 60
+  # ohne Webif-Antwort (z. B. DreamOS) gleich mit reboot neu starten
+  [ -n "$(_webif "powerstate?newstate=2$sidarg")" ] && sleep 60
   # Laeuft dieses Script noch, hat der Neustart ueber das Webif nicht geklappt
   echo "Webif-Neustart ohne Wirkung, starte mit reboot neu ..."
   sync
@@ -1643,11 +1662,15 @@ import subprocess
 from enigma import eTimer
 from Plugins.Plugin import PluginDescriptor
 from Screens.ChoiceBox import ChoiceBox
+from Screens.MessageBox import MessageBox
 
 ANFRAGE = "/tmp/dmxcsa-wahl.json"
 GEZEIGT = "/tmp/dmxcsa-wahl.gezeigt"
 ANTWORT = "/tmp/dmxcsa-wahl.antwort"
 LEBT = "/tmp/dmxcsa-wahl.lebt"
+MELDUNG = "/tmp/dmxcsa-meldung.txt"
+MELDUNG_ZU = "/tmp/dmxcsa-meldung.zu"
+TYPEN = {1: MessageBox.TYPE_INFO, 2: MessageBox.TYPE_WARNING, 3: MessageBox.TYPE_ERROR}
 
 
 def _s(x):
@@ -1673,6 +1696,7 @@ class Waechter(object):
     def __init__(self, session):
         self.session = session
         self.dialog = None
+        self.meldung = None
         self.zu_timer = eTimer()
         self.timer = eTimer()
         try:
@@ -1686,8 +1710,10 @@ class Waechter(object):
 
     def pruefen(self):
         _schreibe(LEBT, "1")  # zeigt dem Updater: Plugin laeuft
+        self.meldungen()
         if self.dialog is not None or not os.path.exists(ANFRAGE):
             return
+        self.meldung_schliessen()
         try:
             with open(ANFRAGE) as f:
                 d = json.load(f)
@@ -1711,6 +1737,49 @@ class Waechter(object):
         sek = int(d.get("timeout", 60))
         if sek > 0:
             self.zu_timer.start(sek * 1000, True)
+
+    def meldungen(self):
+        """Meldungen des Updaters ohne OpenWebif (z. B. DreamOS)."""
+        if os.path.exists(MELDUNG_ZU):
+            try:
+                os.remove(MELDUNG_ZU)
+            except Exception:
+                pass
+            self.meldung_schliessen()
+        if self.dialog is not None or self.meldung is not None or not os.path.exists(MELDUNG):
+            return
+        try:
+            with open(MELDUNG) as f:
+                kopf = f.readline().split()
+                text = f.read().rstrip("\n")
+            os.remove(MELDUNG)
+            typ = TYPEN.get(int(kopf[0]) if kopf else 1, MessageBox.TYPE_INFO)
+            sek = int(kopf[1]) if len(kopf) > 1 else 0
+        except Exception as ex:
+            print("[dmxcsa-Updater] Meldung defekt: %s" % ex)
+            try:
+                os.remove(MELDUNG)
+            except Exception:
+                pass
+            return
+        if str is not bytes and isinstance(text, bytes):
+            text = text.decode("utf-8", "replace")
+        try:
+            self.meldung = self.session.openWithCallback(self.meldung_weg, MessageBox, text, typ, timeout=sek)
+        except Exception as ex:
+            self.meldung = None
+            print("[dmxcsa-Updater] Meldung anzeigen: %s" % ex)
+
+    def meldung_weg(self, *args):
+        self.meldung = None
+
+    def meldung_schliessen(self):
+        if self.meldung is not None:
+            try:
+                self.meldung.close()
+            except Exception:
+                pass
+            self.meldung = None
 
     def zeit_um(self):
         if self.dialog is not None:
@@ -1768,16 +1837,16 @@ WantedBy=multi-user.target
 MS_DATEI_ENDE_11
 }
 
-SUMMEN='bdf9b4592b597d7eb8df405f00816b5be5f275fbfd8b958b63c7f62a0af19d26  usr/bin/dmxcsa-update
+SUMMEN='aa2401b8175d2caa74f097291688c7d9775915817e88bcfdae40d39c45da5bfc  usr/bin/dmxcsa-update
 aec3fe35499705483b1060b89a98acee555e81dd8d8861154c6be18ca1449ddc  usr/bin/dmxcsa
 ea52a3c2953b7e911fd0c7179f78dbfa083760f109c04d9df5c6282bb3558241  usr/lib/dmxcsa-installer/dmxcsa-auto
 ca7d0300dcd8b7e439282f1d30b92e90224f5167d7dd01434dc76017e35b34d5  usr/lib/dmxcsa-installer/feed.sh
-de9e04a172607fa5f0ee37949a3f2fda5f7c49c6ab518b247ce51b8e9a06f667  usr/lib/dmxcsa-installer/tv.sh
+196d001b77fa04ce493c2f7d42061a6e15c53a04aa6141b7e81d3dc0a46f10d0  usr/lib/dmxcsa-installer/tv.sh
 ac630b4529f419409f830a1a1d69a272a3177aa6202eb7b63cf172afe3dc9d0f  etc/init.d/dmxcsa-updater
 e51a891e4d5a5d8881b654e9c60a9fa5e2f04b8d84d9f02c0350cd26f8c8ad84  etc/init.d/dmxcsa-depmod
 f7fcf17478fd4104b872d64561a8c1257e757692b8cf7488ce16e7f937788c31  etc/init.d/dmxcsa-meldung
 86f374ac990e9c86bfb7fd1fdd317b7a8f1714a17abf2c5499ce4f1d5a10acbb  usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/__init__.py
-f435ce8ff85ee1aee763fe13129e64dd4e034f422e168321b9fac46d17a50eee  usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py
+5c447c7a310d7863dfb22c5cb8d00bec350b4c6be8e3dd10a2e10dd8b9cacc85  usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py
 fb7632320bb1dca72f3bee1712b06da3aa4f76c7c6509c6ee15f3f3bc451f078  lib/systemd/system/dmxcsa-updater.service'
 
 main() {
