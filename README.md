@@ -24,17 +24,17 @@ Für alle, die **nur** dmxcsa automatisch aktualisieren wollen. OSCam, Config un
 
 **Installieren / aktualisieren:**
 ```
-wget -O /tmp/i.sh https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/dmxcsa-updater/install.sh && sh /tmp/i.sh
+wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@main/dmxcsa-updater/install.sh && sh /tmp/i.sh
 ```
 **Entfernen** (das dmxcsa-Modul bleibt):
 ```
-wget -O /tmp/i.sh https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/dmxcsa-updater/install.sh && sh /tmp/i.sh remove
+wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@main/dmxcsa-updater/install.sh && sh /tmp/i.sh remove
 ```
 - prüft **jede Stunde** und bei jedem Start, installiert neue dmxcsa-Versionen (openATV-Feed oder GitHub)
 - fehlt das Modul (z. B. nach Kernel-Update), wird es installiert
 - Box im Standby (ohne Aufnahme): Neustart automatisch · Box an: Fenster **„Jetzt neu starten? Ja / Nein“** (einmal pro Version)
 - alle Dateien werden per SHA256 geprüft, sonst wird nichts installiert
-- antwortet GitHub nicht, wird automatisch über jsDelivr geladen (Zeitlimit, Fortschritt je Datei)
+- lädt über jsDelivr (schnell); antwortet das nicht, automatisch direkt von GitHub (Zeitlimit, Fortschritt je Datei)
 - ersetzt `dmxcsa-installer` 1.0.11 bzw. die alte Updater-ipk (Modul bleibt); mit Ms nicht nötig (Ms enthält den Updater)
 - Status: `dmxcsa-update --status` · sofort prüfen: `dmxcsa-update --now` · Protokoll: `/etc/dmxcsa-updater/update.log`
 

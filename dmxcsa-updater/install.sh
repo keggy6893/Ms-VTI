@@ -2,17 +2,17 @@
 # dmxcsa-Updater - Installation ohne ipk (nur wget noetig)
 #
 #   Installieren / aktualisieren:
-#     wget -O /tmp/i.sh https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/dmxcsa-updater/install.sh && sh /tmp/i.sh
+#     wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@main/dmxcsa-updater/install.sh && sh /tmp/i.sh
 #   Entfernen:
-#     wget -O /tmp/i.sh https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/dmxcsa-updater/install.sh && sh /tmp/i.sh remove
+#     wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@main/dmxcsa-updater/install.sh && sh /tmp/i.sh remove
 #
 # Haelt dmxcsa automatisch aktuell (stuendlich + beim Start). OSCam wird nicht angefasst.
 # Alles steht in main(): so wird das ganze Skript gelesen, bevor etwas laeuft (wichtig bei "| sh").
 
-VERSION=1.0.4
-BASE=${DMXUP_BASE:-https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/dmxcsa-updater}
-# Ersatzquelle (anderes Netz), falls einzelne GitHub-Adressen nicht antworten
-CDN=${DMXUP_CDN:-https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@main/dmxcsa-updater}
+VERSION=1.0.5
+# Erste Quelle: jsDelivr (schnell, eigenes Netz). Ersatz: GitHub direkt.
+BASE=${DMXUP_BASE:-https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@main/dmxcsa-updater}
+CDN=${DMXUP_CDN:-https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/dmxcsa-updater}
 WLOG=/tmp/dmxup-wget.log
 FILES="usr/bin/dmxcsa-update usr/bin/dmxcsa usr/lib/dmxcsa-installer/dmxcsa-auto usr/lib/dmxcsa-installer/feed.sh usr/lib/dmxcsa-installer/tv.sh etc/init.d/dmxcsa-updater etc/init.d/dmxcsa-depmod etc/init.d/dmxcsa-meldung"
 ROOT=${DMXUP_ROOT:-}
@@ -31,8 +31,8 @@ w1() { # url ziel
     wget $WOPT -O "$2" "$1" </dev/null >>"$WLOG" 2>&1
   fi
 }
-# Datei laden: GitHub (2 Versuche), dann Ersatzquelle (2 Versuche). 0 = ok
-# Hat GitHub einmal nicht geantwortet, kommen alle weiteren Dateien zuerst von der Ersatzquelle.
+# Datei laden: erste Quelle (2 Versuche), dann Ersatzquelle (2 Versuche). 0 = ok
+# Hat die erste Quelle einmal nicht geantwortet, kommen alle weiteren Dateien zuerst von der Ersatzquelle.
 CDN_ZUERST=0
 hole() { # pfad ziel
   if [ "$CDN_ZUERST" = 1 ]; then quellen="$CDN $BASE"; else quellen="$BASE $CDN"; fi
@@ -100,7 +100,7 @@ main() {
     echo ""; exit 0
   fi
   command -v wget >/dev/null 2>&1 || fail "wget fehlt."
-  WOPT=$(wopts); : > "$WLOG"; QUELLE=GitHub
+  WOPT=$(wopts); : > "$WLOG"; QUELLE=jsDelivr
   tmp=$(mktemp -d /tmp/dmxup.XXXXXX) || fail "/tmp ist voll."
   say "Lade Dateien ..."
   if ! hole SHA256SUMS "$tmp/SHA256SUMS"; then
@@ -108,7 +108,7 @@ main() {
     if ! nslookup github.com >/dev/null 2>&1 && ! ping -c 1 -W 3 github.com >/dev/null 2>&1; then
       fail "Kein DNS: github.com nicht gefunden. Im Netzwerk-Menue einen Nameserver eintragen."
     fi
-    fail "GitHub nicht erreichbar. $(grund)"
+    fail "Weder jsDelivr noch GitHub erreichbar. $(grund)"
   fi
   say "OK  SHA256SUMS"
   for f in $FILES; do
@@ -119,7 +119,7 @@ main() {
       rm -rf "$tmp"; fail "Download fehlgeschlagen: $(basename "$f"). $(grund)"
     fi
   done
-  [ "$QUELLE" = GitHub ] || say "Hinweis: Teile kamen ueber die Ersatzquelle (jsDelivr)."
+  [ "$QUELLE" = jsDelivr ] || say "Hinweis: Teile kamen ueber die Ersatzquelle (GitHub)."
   if command -v sha256sum >/dev/null 2>&1; then
     ( cd "$tmp" && sha256sum -c SHA256SUMS >/dev/null 2>&1 ) || { rm -rf "$tmp"; fail "Pruefsumme falsch - nichts installiert. Bitte in einigen Minuten erneut versuchen."; }
     say "Pruefsummen OK"
@@ -155,7 +155,7 @@ main() {
   say "Danach prueft der Updater jede Stunde und bei jedem Start."
   say "Status:      dmxcsa-update --status"
   say "Protokoll:   /etc/dmxcsa-updater/update.log"
-  say "Entfernen:   sh /tmp/i.sh remove   (vorher install.sh wie oben laden)"
+  say "Entfernen:   sh /tmp/i.sh remove"
   echo ""
 }
 
