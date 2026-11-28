@@ -1,17 +1,12 @@
-# Urheberrecht und Lizenz
+# Urheberrecht
 
-Copyright (C) 2026 keggy6893
+**Copyright (C) 2026 keggy6893 — Alle Rechte vorbehalten.**
 
-Dieses Projekt (dmxcsa-Updater, dmxcsa Monitor und das Ms-Plugin) ist freie
-Software: Weitergabe und Veränderung sind unter den Bedingungen der
-**GNU General Public License, Version 3** (oder einer späteren Version)
-erlaubt. Der vollständige Text steht in der Datei `LICENSE`.
+dmxcsa-Updater, dmxcsa Monitor und das Ms-Plugin sind eine eigenstaendige
+Entwicklung. Nutzung auf eigenen Geraeten ist erlaubt.
 
-Das bedeutet für andere:
-- Nutzen, kopieren und verändern ist erlaubt.
-- Wer es weitergibt oder verändert weitergibt, muss den Quelltext offenlegen
-  und diese Lizenz sowie den Copyright-Hinweis beibehalten.
-- Der Name des Autors und die Herkunft dürfen nicht entfernt werden.
-- Es wird keine Gewähr übernommen.
+**Ohne meine Genehmigung nicht erlaubt:** Weitergabe, Veroeffentlichung,
+Veraenderung, Dekompilierung/Rueckentwicklung sowie die Uebernahme von Quelltext
+oder Bytecode in andere Projekte. Einzelheiten in der Datei `LICENSE`.
 
-Der Programmcode dieses Projekts ist eine eigenständige Entwicklung.
+Keine Gewaehr. Fremde Bestandteile (OSCam, dmxcsa-Modul) haben eigene Lizenzen.

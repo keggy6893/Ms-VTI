@@ -55,6 +55,6 @@ wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@77781b1/dmx
 - `src/` – ältere Testversion „Ms VTI“ (nur VTI)
 
 ## Lizenz
-Dieses Projekt (dmxcsa-Updater, dmxcsa Monitor, Ms-Plugin): **© 2026 keggy6893, GNU GPL v3** – siehe [`LICENSE`](LICENSE) und [`NOTICE.md`](NOTICE.md). Eigenständige Entwicklung; Weitergabe nur mit Quelltext, Lizenz und Copyright-Hinweis.
+Dieses Projekt (dmxcsa-Updater, dmxcsa Monitor, Ms-Plugin): **© 2026 keggy6893 – alle Rechte vorbehalten**. Siehe [`LICENSE`](LICENSE) und [`NOTICE.md`](NOTICE.md). Eigenständige Entwicklung; Weitergabe, Veränderung, Dekompilierung oder Übernahme in andere Projekte nur mit Genehmigung.
 
 Fremde Bestandteile: OSCam: GPLv3, https://git.streamboard.tv/common/oscam · dmxcsa-Modul: https://github.com/oe-alliance-kernels/dmxcsa-modules
