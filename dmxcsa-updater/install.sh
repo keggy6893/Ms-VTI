@@ -1,66 +1,20 @@
 #!/bin/sh
-# dmxcsa-Updater - Installation ohne ipk (nur wget noetig)
+# dmxcsa-Updater - Installation ohne ipk, alles in EINER Datei (nur wget noetig)
 #
 #   Installieren / aktualisieren:
-#     wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@main/dmxcsa-updater/install.sh && sh /tmp/i.sh
+#     wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@<stand>/dmxcsa-updater/install.sh && sh /tmp/i.sh
 #   Entfernen:
-#     wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@main/dmxcsa-updater/install.sh && sh /tmp/i.sh remove
+#     sh /tmp/i.sh remove
 #
 # Haelt dmxcsa automatisch aktuell (stuendlich + beim Start). OSCam wird nicht angefasst.
-# Alles steht in main(): so wird das ganze Skript gelesen, bevor etwas laeuft (wichtig bei "| sh").
+# Diese Datei ist automatisch erzeugt (gen_install.py) - alle Programmdateien stehen unten in schreibe_dateien().
 
-VERSION=1.0.6
-# Fester Stand (Commit) der Dateien: unveraenderlich, daher nie eine Mischung aus alt und neu.
-REF=093325415599b3dec4746c9905853212570faa8c
-# Erste Quelle: jsDelivr (schnell, eigenes Netz). Ersatz: GitHub direkt - jeweils KOMPLETT aus einer Quelle.
-BASE=${DMXUP_BASE:-https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@$REF/dmxcsa-updater}
-CDN=${DMXUP_CDN:-https://raw.githubusercontent.com/keggy6893/Ms-VTI/$REF/dmxcsa-updater}
-WLOG=/tmp/dmxup-wget.log
+VERSION=1.0.7
 FILES="usr/bin/dmxcsa-update usr/bin/dmxcsa usr/lib/dmxcsa-installer/dmxcsa-auto usr/lib/dmxcsa-installer/feed.sh usr/lib/dmxcsa-installer/tv.sh etc/init.d/dmxcsa-updater etc/init.d/dmxcsa-depmod etc/init.d/dmxcsa-meldung"
 ROOT=${DMXUP_ROOT:-}
 
 say() { echo "  $*"; }
 fail() { echo ""; echo "  FEHLER: $*"; echo ""; exit 1; }
-
-# wget mit Zeitlimit; GNU-wget versucht sonst 20 Mal
-wopts() {
-  if wget --version 2>/dev/null | grep -q 'GNU Wget'; then echo "-t 1 -T 15"; else echo "-T 15"; fi
-}
-w1() { # url ziel
-  if command -v timeout >/dev/null 2>&1; then
-    timeout 40 wget $WOPT -O "$2" "$1" </dev/null >>"$WLOG" 2>&1
-  else
-    wget $WOPT -O "$2" "$1" </dev/null >>"$WLOG" 2>&1
-  fi
-}
-# Datei aus EINER Quelle laden: 2 Versuche mit Zeitlimit. 0 = ok
-hole() { # quelle pfad ziel
-  for t in 1 2; do
-    : > "$3"
-    if w1 "$1/$2" "$3" && [ -s "$3" ]; then return 0; fi
-    sleep 1
-  done
-  return 1
-}
-# Alle Dateien + Pruefsummen aus einer Quelle laden und pruefen. 0 = ok
-lade_von() { # quelle verzeichnis
-  mkdir -p "$2"
-  hole "$1" SHA256SUMS "$2/SHA256SUMS" || return 1
-  say "OK  SHA256SUMS"
-  for f in $FILES; do
-    mkdir -p "$2/$(dirname "$f")"
-    hole "$1" "$f" "$2/$f" || return 1
-    say "OK  $(basename "$f")"
-  done
-  if command -v sha256sum >/dev/null 2>&1; then
-    ( cd "$2" && sha256sum -c SHA256SUMS >/dev/null 2>&1 ) || return 2
-    say "Pruefsummen OK"
-  else
-    say "Hinweis: sha256sum fehlt, Pruefsummen nicht geprueft."
-  fi
-  return 0
-}
-grund() { grep -iE 'error|fehl|failed|timed out|refused|unable|cannot|bad|ERROR' "$WLOG" | tail -n 1 | cut -c1-90; }
 
 rc_add() { # name nummer S|D
   if command -v update-rc.d >/dev/null 2>&1; then
@@ -99,6 +53,1361 @@ entfernen() {
   echo ""
 }
 
+# Alle Programmdateien (unveraendert, Pruefsummen in SUMMEN)
+schreibe_dateien() { # zielverzeichnis
+  mkdir -p "$1/usr/bin"
+  cat > "$1/usr/bin/dmxcsa-update" <<'MS_DATEI_ENDE_1'
+#!/bin/sh
+# dmxcsa-Updater 1.0.3: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
+# Braucht nur wget (kein curl).
+#   --first       direkt nach der ipk-Installation (installiert ggf. + Neustart wie das Original)
+#   --install     nur installieren, kein Neustart
+#   --cron        stuendlicher Lauf: pruefen, aktualisieren; Standby -> Neustart,
+#                 Box an -> Fenster "Jetzt neu starten? Ja/Nein" (einmal pro Version)
+#   --boot        nach dem Start: pruefen (Neustart ist ja gerade passiert)
+#   --now         sofort pruefen (Taste im Plugin), Meldung am TV
+#   --loop        ohne cron: jede Stunde --cron
+#   --setup-cron / --remove-cron
+#   --status      KEY=WERT fuer das Plugin
+PATH="$PATH:/sbin:/usr/sbin:/bin:/usr/bin"
+MODE=${1:---now}
+ST=/etc/dmxcsa-updater/state
+LOG=/etc/dmxcsa-updater/update.log
+LOCK=/tmp/dmxcsa-updater.lock
+API=https://api.github.com/repos/oe-alliance-kernels/dmxcsa-modules/releases/latest
+K=$(uname -r)
+mkdir -p /etc/dmxcsa-updater
+
+log() { echo "$(date '+%F %T') $*" >> "$LOG"; echo "$*"; }
+[ -f /usr/lib/dmxcsa-installer/tv.sh ] && . /usr/lib/dmxcsa-installer/tv.sh
+command -v tv >/dev/null 2>&1 || tv() { return 1; }
+command -v wget >/dev/null 2>&1 || { echo "wget fehlt"; exit 1; }
+# Zeitlimit; GNU-wget wuerde sonst bis zu 20 Mal wiederholen
+if wget --version 2>/dev/null | grep -q 'GNU Wget'; then WOPT="-t 3 -T 20"; else WOPT="-T 20"; fi
+
+st_get() { sed -n "s/^$1=//p" "$ST" 2>/dev/null | tail -n 1; }
+st_set() {
+  touch "$ST"; grep -v "^$1=" "$ST" > "$ST.tmp" 2>/dev/null; echo "$1=$2" >> "$ST.tmp"; mv -f "$ST.tmp" "$ST"
+}
+norm() { echo "$1" | sed 's/^[vV]//; s/~/-/g; s/[: ]//g'; }
+aktiv_version() { head -n 1 /proc/dmxcsa 2>/dev/null | awk '{ print $2 }' | sed 's/:$//'; }
+aktiv() { grep -q 'enabled=1' /proc/dmxcsa 2>/dev/null; }
+neu_version() {
+  wget -q $WOPT -U dmxcsa-updater -O - "$API" 2>/dev/null | tr ',' '\n' | grep '"tag_name"' | head -n 1 \
+    | sed 's/.*"tag_name"[^"]*"\([^"]*\)".*/\1/'
+}
+ist_atv() { grep -qiE 'openatv' /etc/issue /etc/image-version 2>/dev/null; }
+modul_da() { [ -f "/lib/modules/$K/extra/dmxcsa.ko" ]; }
+
+warte_opkg() {
+  i=0
+  while pidof opkg >/dev/null 2>&1; do i=$((i+1)); [ "$i" -gt 150 ] && return 1; sleep 2; done
+  return 0
+}
+
+rc_meldung() {
+  if command -v update-rc.d >/dev/null 2>&1; then update-rc.d dmxcsa-meldung defaults 99 >/dev/null 2>&1 && return 0; fi
+  for r in 2 3 4 5; do mkdir -p /etc/rc$r.d; ln -sf ../init.d/dmxcsa-meldung /etc/rc$r.d/S99dmxcsa-meldung; done
+}
+
+# Installiert oder aktualisiert. 0 = neues Modul installiert (Neustart noetig)
+installiere() {
+  warte_opkg || { log "opkg ist gesperrt, spaeter erneut"; return 1; }
+  stub=$(mktemp -d /tmp/dmxcsa-stub.XXXXXX)
+  printf '#!/bin/sh\necho "Laden des Moduls auf den Neustart verschoben."\n' > "$stub/modprobe"
+  chmod 755 "$stub/modprobe"
+  quelle=
+  if ist_atv && PATH="$stub:$PATH" sh /usr/lib/dmxcsa-installer/feed.sh >> "$LOG" 2>&1; then
+    quelle=feed
+  elif PATH="$stub:$PATH" /usr/lib/dmxcsa-installer/dmxcsa-auto --auto >> "$LOG" 2>&1; then
+    quelle=github
+  fi
+  rm -rf "$stub"
+  if [ -z "$quelle" ]; then
+    log "dmxcsa NICHT installiert (kein passendes Modul oder Download-Fehler, siehe Log)"
+    return 1
+  fi
+  depmod -a >/dev/null 2>&1
+  touch /etc/dmxcsa-pruefen
+  rc_meldung
+  st_set SOURCE "$quelle"
+  [ "$quelle" = github ] && [ -n "$NEU" ] && st_set VERSION "$(norm "$NEU")"
+  st_set REBOOT 1
+  st_set INSTALLED "$(date '+%F %T')"
+  log "dmxcsa installiert (Quelle: $quelle${NEU:+, Version $(norm "$NEU")}), aktiv nach Neustart"
+  return 0
+}
+
+# Prueft auf Updates. 0 = etwas installiert
+pruefe() {
+  st_set CHECKED "$(date '+%F %T')"
+  quelle=$(st_get SOURCE)
+  NEU=$(neu_version)
+  [ -n "$NEU" ] && st_set LATEST "$(norm "$NEU")"
+  if ! modul_da; then
+    log "Kein dmxcsa-Modul fuer Kernel $K vorhanden (neu oder nach Kernel-Update) -> installieren"
+    installiere; return $?
+  fi
+  if [ "$quelle" = feed ] || { [ -z "$quelle" ] && ist_atv; }; then
+    warte_opkg || return 1
+    opkg update >/dev/null 2>&1
+    if opkg list-upgradable 2>/dev/null | grep -qE "^(dmxcsa|kernel-module-dmxcsa)"; then
+      log "Feed-Update fuer dmxcsa gefunden"
+      if opkg upgrade dmxcsa "kernel-module-dmxcsa-$K" >> "$LOG" 2>&1; then
+        depmod -a >/dev/null 2>&1; touch /etc/dmxcsa-pruefen; rc_meldung
+        st_set SOURCE feed; st_set REBOOT 1; log "Feed-Update installiert, aktiv nach Neustart"; return 0
+      fi
+      log "Feed-Update fehlgeschlagen"; return 1
+    fi
+    log "dmxcsa aus dem Feed ist aktuell"; return 2
+  fi
+  if [ -z "$NEU" ]; then log "GitHub nicht erreichbar, naechster Versuch spaeter"; return 1; fi
+  hat=$(st_get VERSION); [ -n "$hat" ] || hat=$(aktiv_version)
+  if [ "$(norm "$hat")" = "$(norm "$NEU")" ]; then
+    log "dmxcsa ist aktuell ($(norm "$NEU"))"; return 2
+  fi
+  log "dmxcsa-Update: installiert ${hat:-?}, neu $(norm "$NEU")"
+  installiere
+}
+
+status_json() { wget -q -T 10 -O - http://127.0.0.1/api/statusinfo 2>/dev/null; }
+
+standby_ohne_aufnahme() {
+  s=$(status_json)
+  [ -n "$s" ] || return 1
+  echo "$s" | grep -qiE '"inStandby"[^,}]*true' || return 1
+  echo "$s" | grep -qiE '"isRecording"[^,}]*true' && return 1
+  return 0
+}
+
+nimmt_auf() { status_json | grep -qiE '"isRecording"[^,}]*true'; }
+
+# Ja/Nein-Fenster am TV (OpenWebif). 0 = Ja gedrueckt
+frage() {
+  _sid
+  r=$(_webif "message?text=$(urlenc "$1")&type=0&timeout=60$sidarg")
+  case $r in *[Tt]rue*) ;; *) return 2 ;; esac
+  sleep 62
+  a=$(_webif "messageanswer?getanswer=now$sidarg")
+  echo "$a" | grep -qi 'yes' && return 0
+  return 1
+}
+
+crontab_datei() {
+  for d in /etc/cron/crontabs /var/spool/cron/crontabs; do
+    [ -d "$d" ] && { echo "$d/root"; return 0; }
+  done
+  if command -v crond >/dev/null 2>&1; then mkdir -p /etc/cron/crontabs; echo /etc/cron/crontabs/root; return 0; fi
+  return 1
+}
+
+setup_cron() {
+  f=$(crontab_datei) || { log "Kein cron auf diesem Image, der Updater prueft beim Boot und jede Stunde"; st_set CRON loop; return 1; }
+  min=$(awk 'BEGIN { srand(); print int(rand() * 60) }')
+  touch "$f"; grep -v '# dmxcsa-updater' "$f" > "$f.tmp"
+  echo "$min * * * * /usr/bin/dmxcsa-update --cron >/dev/null 2>&1 # dmxcsa-updater" >> "$f.tmp"
+  mv -f "$f.tmp" "$f"; chmod 600 "$f"
+  if ! pidof crond >/dev/null 2>&1; then
+    if [ -x /etc/init.d/busybox-cron ]; then /etc/init.d/busybox-cron start >/dev/null 2>&1
+    elif [ -x /etc/init.d/crond ]; then /etc/init.d/crond start >/dev/null 2>&1
+    else crond -c "$(dirname "$f")" >/dev/null 2>&1; fi
+  fi
+  # Zeitplan in crontab ggf. neu einlesen
+  command -v crontab >/dev/null 2>&1 && crontab -c "$(dirname "$f")" -l >/dev/null 2>&1
+  st_set CRON "stündlich (Minute $min)"
+  log "Cron eingerichtet: stuendlich zur Minute $min ($f)"
+}
+
+remove_cron() {
+  for f in /etc/cron/crontabs/root /var/spool/cron/crontabs/root; do
+    [ -f "$f" ] && { grep -v '# dmxcsa-updater' "$f" > "$f.tmp"; mv -f "$f.tmp" "$f"; }
+  done
+}
+
+# Nur LESEN: steht extended_cw_api = 1 in der oscam.conf? (es wird nichts geaendert)
+ecw_hinweis() {
+  for c in $(find /etc/tuxbox/config /etc/tuxbox/config/oscam /usr/keys /etc/oscam -maxdepth 1 -name oscam.conf 2>/dev/null); do
+    awk '{ sub(/\r$/, "") }
+         /^[ \t]*\[/ { d = ($0 ~ /^[ \t]*\[dvbapi\]/) }
+         d && /^[ \t]*extended_cw_api[ \t]*=/ { v = $0; sub(/^[^=]*=[ \t]*/, "", v); sub(/[ \t]*(#.*)?$/, "", v) }
+         END { exit (v == "1") ? 0 : 1 }' "$c" && return 0
+  done
+  printf '\n\nHinweis: In oscam.conf fehlt unter [dvbapi]:\nextended_cw_api = 1'
+}
+
+# Log klein halten
+[ -f "$LOG" ] && [ "$(wc -l < "$LOG")" -gt 400 ] && { tail -n 200 "$LOG" > "$LOG.tmp"; mv -f "$LOG.tmp" "$LOG"; }
+
+case "$MODE" in
+  --status)
+    echo "AKTIV=$(aktiv && echo 1 || echo 0)"; echo "AKTIV_VERSION=$(aktiv_version)"
+    for k in SOURCE VERSION LATEST REBOOT CHECKED CRON INSTALLED ANNOUNCED; do echo "$k=$(st_get $k)"; done
+    exit 0 ;;
+  --setup-cron) setup_cron; exit $? ;;
+  --remove-cron) remove_cron; exit 0 ;;
+  --loop)
+    while true; do sleep 3600; "$0" --cron; done ;;
+esac
+
+mkdir "$LOCK" 2>/dev/null || { echo "laeuft bereits"; exit 0; }
+trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+
+case "$MODE" in
+  --first)
+    if aktiv && modul_da; then
+      pruefe; rc=$?
+      zeit=$(st_get CRON); [ "$zeit" = loop ] && zeit="jede Stunde"
+      if [ "$rc" = 0 ]; then
+        tv 1 "dmxcsa-Updater ist eingerichtet.
+
+Neues dmxcsa installiert, aktiv nach dem nächsten Neustart
+(im Standby automatisch).$(ecw_hinweis)
+
+Mit OK schließen." 0
+      else
+        tv 1 "dmxcsa-Updater ist eingerichtet.
+
+dmxcsa $(aktiv_version) läuft.
+Automatische Prüfung: ${zeit:-stündlich} und beim Start.$(ecw_hinweis)
+
+Mit OK schließen." 0
+      fi
+      exit 0
+    fi
+    NEU=$(neu_version); [ -n "$NEU" ] && st_set LATEST "$(norm "$NEU")"
+    tv 1 "dmxcsa wird installiert. Bitte NICHTS drücken." 0
+    if installiere; then
+      tvzu 2>/dev/null
+      tv 1 "FERTIG!
+
+Die Box startet in 20 Sekunden von selbst neu.
+Nach dem Neustart kommt eine Bestätigung.$(ecw_hinweis)
+
+Bis dahin bitte NICHTS drücken." 20
+      sleep 22; st_set REBOOT 0; sync
+      rmdir "$LOCK" 2>/dev/null
+      neustart
+    else
+      tvzu 2>/dev/null
+      grund="Für diese Box/diesen Kernel gibt es (noch) kein Modul."
+      grep -qE "Download fehlgeschlagen|Download ist leer|Could not resolve" "$LOG" && grund="Download fehlgeschlagen. Internet/DNS der Box prüfen."
+      tv 3 "dmxcsa wurde NICHT installiert.
+$grund
+Der Updater prüft täglich weiter.
+
+Mit OK schließen." 0
+    fi
+    exit 0 ;;
+  --install)
+    if aktiv && modul_da; then log "dmxcsa laeuft bereits ($(aktiv_version))"; st_set REBOOT 0; exit 2; fi
+    NEU=$(neu_version); [ -n "$NEU" ] && st_set LATEST "$(norm "$NEU")"
+    installiere; exit $? ;;
+  --boot)
+    st_set REBOOT 0
+    aktiv && log "Boot: dmxcsa $(aktiv_version) aktiv" || log "Boot: dmxcsa nicht aktiv"
+    pruefe; rc=$?
+    [ "$rc" = 0 ] && tv 1 "dmxcsa-Updater: dmxcsa-Update installiert.
+Wird beim nächsten Neustart aktiv." 15
+    exit 0 ;;
+  --now)
+    pruefe; rc=$?
+    case $rc in
+      0) tv 1 "dmxcsa-Updater: dmxcsa-Update installiert.
+Wird beim nächsten Neustart aktiv." 15 ;;
+      2) tv 1 "dmxcsa-Updater: dmxcsa ist aktuell ($(aktiv_version))." 8 ;;
+      *) tv 2 "dmxcsa-Updater: dmxcsa-Prüfung fehlgeschlagen.
+Details: /etc/dmxcsa-updater/update.log" 15 ;;
+    esac
+    exit 0 ;;
+  --cron)
+    pruefe
+    if [ "$(st_get REBOOT)" = 1 ]; then
+      ver=$(st_get VERSION); [ -n "$ver" ] || ver=$(st_get LATEST)
+      if standby_ohne_aufnahme; then
+        log "Box im Standby ohne Aufnahme: Neustart fuer dmxcsa-Update"
+        st_set REBOOT 0; sync
+        rmdir "$LOCK" 2>/dev/null
+        neustart
+      elif [ "$(st_get ANNOUNCED)" != "${ver:-neu}" ]; then
+        st_set ANNOUNCED "${ver:-neu}"
+        if nimmt_auf; then
+          log "Update installiert, Aufnahme laeuft: nur Hinweis"
+          tv 1 "dmxcsa-Updater: Neues dmxcsa ${ver} installiert.
+Es wird aktiv, sobald die Box im Standby ist
+(eine Aufnahme läuft gerade)." 30
+        else
+          frage "dmxcsa-Updater: Neues dmxcsa ${ver} installiert.
+
+Jetzt neu starten, damit es aktiv wird?
+
+Ja = Neustart  ·  Nein = später (beim nächsten Standby)"; a=$?
+          if [ "$a" = 0 ]; then
+            log "Nutzer: Jetzt neu starten"
+            st_set REBOOT 0; sync
+            rmdir "$LOCK" 2>/dev/null
+            neustart
+          elif [ "$a" = 2 ]; then
+            log "Fenster nicht moeglich (OpenWebif), Neustart beim naechsten Standby"
+          else
+            log "Nutzer: spaeter (Nein oder keine Antwort), Neustart beim naechsten Standby"
+          fi
+        fi
+      else
+        log "Neustart noch offen (schon gemeldet), wartet auf Standby"
+      fi
+    fi
+    exit 0 ;;
+  *) echo "Benutzung: $0 --install|--cron|--boot|--now|--status|--setup-cron|--remove-cron"; exit 1 ;;
+esac
+MS_DATEI_ENDE_1
+  mkdir -p "$1/usr/bin"
+  cat > "$1/usr/bin/dmxcsa" <<'MS_DATEI_ENDE_2'
+#!/usr/bin/env bash
+# Paket aus dem aktuellen dmxcsa-Release suchen, auswählen und installieren.
+set -euo pipefail
+
+clear
+
+API_URL="https://api.github.com/repos/oe-alliance-kernels/dmxcsa-modules/releases/latest"
+workdir=
+
+cleanup() {
+  if [[ -n ${workdir:-} ]]; then
+    rm -rf -- "$workdir"
+  fi
+}
+trap cleanup EXIT
+
+die() {
+  printf '%s\n' "$*" >&2
+  exit 1
+}
+
+usage() {
+  cat <<'EOF'
+Verwendung: dmxcsa [--ipk|--deb|--remove]
+
+Liest den Boxnamen vom Webinterface auf http://localhost.
+Enter übernimmt den erkannten Namen, eine eigene Eingabe ersetzt ihn.
+Danach sucht das Script passende Pakete im aktuellen Release
+https://github.com/oe-alliance-kernels/dmxcsa-modules/releases/latest
+und installiert die gewählte Nummer. Statt einer Nummer kann auch ein
+anderer Boxname eingegeben werden.
+
+Boxname remove oder --remove entfernt dmxcsa und kernel-module-dmxcsa
+mit opkg remove oder dpkg --remove, je nach System.
+Boxname exit beendet das Script.
+
+Ohne Option werden .deb und .ipk angezeigt. --deb oder --ipk begrenzt die Liste.
+EOF
+}
+
+normalize() {
+  local s=${1,,}
+  printf '%s' "${s//[^a-z0-9]/}"
+}
+
+package_order() {
+  if [[ -d /etc/opkg || -d /var/lib/opkg ]]; then
+    printf '%s\n' ipk
+    return
+  fi
+  if command -v dpkg >/dev/null 2>&1; then
+    printf '%s\n' deb
+    return
+  fi
+  if command -v opkg >/dev/null 2>&1; then
+    printf '%s\n' ipk
+    return
+  fi
+  return 1
+}
+
+http_get() {
+  local url=$1 dest=$2
+  local code
+  if command -v curl >/dev/null 2>&1; then
+    code=$(curl -kfsSL --retry 3 --retry-delay 1 -A dmxcsa -o "$dest" -w '%{http_code}' "$url") || true
+  elif command -v wget >/dev/null 2>&1; then
+    if wget -q -O "$dest" -U dmxcsa "$url"; then
+      code=200
+    else
+      code=000
+    fi
+  else
+    die "curl oder wget wird benötigt."
+  fi
+  [[ $code == 200 ]] || die "Download fehlgeschlagen (HTTP ${code}): ${url}"
+  [[ -s $dest ]] || die "Download ist leer: ${url}"
+}
+
+box_token() {
+  local stem=${1%.*}
+  printf '%s' "${stem##*_}"
+}
+
+trim_left() {
+  printf '%s' "${1#"${1%%[![:space:]]*}"}"
+}
+
+field_value() {
+  local value=$1
+  value=${value#*:}
+  value=$(trim_left "$value")
+  value=${value#\"}
+  value=${value%%\"*}
+  value=${value%$'\r'}
+  printf '%s' "$value"
+}
+
+load_release() {
+  local json=$1 line url name
+  [[ -s $json ]] || die "Release-Antwort ist leer."
+  command -v tr >/dev/null 2>&1 || die "tr wird benötigt."
+  tag=
+  release_names=()
+  release_urls=()
+  while IFS= read -r line || [[ -n $line ]]; do
+    case $line in
+      *'"tag_name"'*)
+        if [[ -z $tag ]]; then
+          tag=$(field_value "$line")
+        fi
+        ;;
+      *browser_download_url*)
+        url=$(field_value "$line")
+        name=${url##*/}
+        name=${name//%20/ }
+        case $name in
+          *.ipk|*.deb)
+            release_names+=("$name")
+            release_urls+=("$url")
+            ;;
+        esac
+        ;;
+    esac
+  done < <(tr ',' '\n' < "$json" | grep -e '"tag_name"' -e browser_download_url)
+  [[ -n $tag ]] || die "Release-Antwort enthält keinen Tag."
+}
+
+collect_matches() {
+  local query_norm=$1 allowed=$2 prefer=$3
+  local i name url token token_norm rank ext bias
+  match_lines=()
+  for i in "${!release_names[@]}"; do
+    name=${release_names[$i]}
+    url=${release_urls[$i]}
+    ext=${name##*.}
+    [[ " $allowed " == *" $ext "* ]] || continue
+    token=$(box_token "$name")
+    token_norm=$(normalize "$token")
+    [[ -n $token_norm ]] || continue
+    rank=
+    if [[ $token_norm == "$query_norm" ]]; then
+      rank=0
+    elif [[ $token_norm == "$query_norm"* ]]; then
+      rank=1
+    elif [[ $token_norm == *"$query_norm"* ]]; then
+      rank=2
+    elif [[ $query_norm == *kernelmodule* && $query_norm == *"$token_norm"* ]]; then
+      rank=3
+    else
+      continue
+    fi
+    bias=1
+    [[ $ext == "$prefer" ]] && bias=0
+    match_lines+=("${rank}"$'\t'"${bias}"$'\t'"${name}"$'\t'"${url}")
+  done
+}
+
+refine_boxname() {
+  local _boxname=$1
+  if [[ $_boxname == *UHD* ]]; then
+    _boxname=${_boxname//UHD/}
+  fi
+  if [[ $_boxname == *4k* ]]; then
+    _boxname=${_boxname// /}
+  fi
+  if [[ $_boxname == " "* ]]; then
+    _boxname=${_boxname#" "}
+  fi
+  if [[ $_boxname == "one" ]]; then
+    _boxname=dreamone
+  elif [[ $_boxname == "two" ]]; then
+    _boxname=dreamtwo
+  fi
+  _boxname=${_boxname// /}
+  printf '%s' "$_boxname"
+}
+
+detect_boxname() {
+  local SESSIONID _boxname
+  command -v curl >/dev/null 2>&1 || return 1
+  # Dieselben Aufrufe wie in der erprobten Box-Erkennung. pipefail ist dort aus,
+  # sonst bricht grep ohne Treffer die Erkennung beim Start ab.
+  set +o pipefail
+  SESSIONID=`curl -ks -X POST "http://localhost/web/session" | grep -o -E "<e2sessionid>(.*)</e2sessionid>" |sed "s|.*<e2sessionid>\(.*\)</e2sessionid>.*|\\1|"`
+  _boxname=`curl -ks -X POST "http://localhost/web/deviceinfo?&sessionid=$SESSIONID" | grep -o -E "<e2devicename>(.*)</e2devicename>" |sed "s|.*<e2devicename>\(.*\)</e2devicename>.*|\\1|"`
+  set -o pipefail
+  if [[ -n $SESSIONID ]]; then
+    printf 'Session-ID: %s\n' "$SESSIONID" >&2
+  fi
+  _boxname=$(refine_boxname "$_boxname")
+  [[ -n $(normalize "$_boxname") ]] || return 1
+  printf '%s' "$_boxname"
+}
+
+prompt_boxname() {
+  local detected=${1-}
+  local entered
+  while true; do
+    if [[ -n $detected ]]; then
+      printf 'Erkannter Boxname: \e[97m%s\e[0m\n' "$detected"
+      printf '%s\n' "Enter übernimmt ihn, oder einen anderen Boxnamen eingeben. remove deinstalliert, exit beendet."
+    else
+      printf '%s\n' "Boxname eingeben. remove deinstalliert, exit beendet."
+    fi
+    read -r -p "Boxname: " entered || die "Abgebrochen."
+    if [[ -z $entered && -n $detected ]]; then
+      entered=$detected
+    fi
+    if [[ -n $(normalize "$entered") ]]; then
+      boxname=$entered
+      return 0
+    fi
+    printf '%s\n' "Bitte einen Boxnamen eingeben."
+  done
+}
+
+show_installed() {
+  local pkg info version status
+  if [[ $(package_order || true) == ipk ]] && command -v opkg >/dev/null 2>&1; then
+    for pkg in kernel-module-dmxcsa dmxcsa; do
+      info=$(opkg status "$pkg" 2>/dev/null || true)
+      version=
+      status=
+      while IFS= read -r line || [[ -n $line ]]; do
+        case $line in
+          Version:*) version=${line#Version:}; version=${version#"${version%%[![:space:]]*}"} ;;
+          Status:*) status=${line#Status:}; status=${status#"${status%%[![:space:]]*}"} ;;
+        esac
+      done <<< "$info"
+      if [[ $status == *" installed" && -n $version ]]; then
+        printf 'Installiert: %s %s\n' "$pkg" "$version"
+      fi
+    done
+    return 0
+  fi
+  if command -v dpkg-query >/dev/null 2>&1; then
+    for pkg in kernel-module-dmxcsa dmxcsa; do
+      status=$(dpkg-query -W -f '${Status}' "$pkg" 2>/dev/null || true)
+      [[ $status == *" installed" ]] || continue
+      version=$(dpkg-query -W -f '${Version}' "$pkg" 2>/dev/null || true)
+      [[ -n $version ]] || continue
+      printf 'Installiert: %s %s\n' "$pkg" "$version"
+    done
+  fi
+}
+
+remove_packages() {
+  local prefer
+  prefer=$(package_order || true)
+  if [[ $prefer == ipk ]]; then
+    command -v opkg >/dev/null 2>&1 || die "opkg wurde nicht gefunden."
+    printf 'Entferne mit opkg ...\n'
+    if [[ ${DMXCSA_DRY_RUN:-} == 1 ]]; then
+      printf 'DRY-RUN: opkg remove dmxcsa kernel-module-dmxcsa\n'
+      return 0
+    fi
+    run_install opkg remove dmxcsa kernel-module-dmxcsa
+  else
+    command -v dpkg >/dev/null 2>&1 || die "dpkg wurde nicht gefunden."
+    printf 'Entferne mit dpkg ...\n'
+    if [[ ${DMXCSA_DRY_RUN:-} == 1 ]]; then
+      printf 'DRY-RUN: dpkg --remove dmxcsa kernel-module-dmxcsa\n'
+      return 0
+    fi
+    run_install dpkg --remove dmxcsa kernel-module-dmxcsa
+  fi
+  printf '%s\n' "Fertig."
+}
+
+run_install() {
+  if [[ $(id -u) -eq 0 ]]; then
+    "$@"
+  elif command -v sudo >/dev/null 2>&1; then
+    sudo "$@"
+  else
+    die "Bitte als root starten."
+  fi
+}
+
+main() {
+  local forced= prefer= allowed= boxname query_norm json sorted_count do_remove=0
+  forced=
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      --ipk) forced=ipk ;;
+      --deb) forced=deb ;;
+      --remove) do_remove=1 ;;
+      -h|--help) usage; exit 0 ;;
+      *) die "Unbekannte Option: $1 (siehe --help)" ;;
+    esac
+    shift
+  done
+
+  show_installed
+  if [[ $do_remove -eq 1 ]]; then
+    remove_packages
+    exit 0
+  fi
+
+  prefer=$(package_order || true)
+  if [[ -n $forced ]]; then
+    allowed=$forced
+    prefer=$forced
+  else
+    allowed="deb ipk"
+    [[ -n $prefer ]] || prefer=deb
+  fi
+
+  local detected=
+  detected=$(detect_boxname || true)
+  prompt_boxname "$detected"
+  if [[ $(normalize "$boxname") == exit ]]; then
+    printf '%s\n' "Beendet."
+    exit 0
+  fi
+  if [[ $(normalize "$boxname") == remove ]]; then
+    remove_packages
+    exit 0
+  fi
+
+  json=$(mktemp)
+  trap 'rm -f "$json"' RETURN
+  printf '%s\n' "Suche im aktuellen Release ..."
+  http_get "$API_URL" "$json"
+  load_release "$json"
+  rm -f "$json"
+  trap - RETURN
+
+  local sorted=() line name url choice n picked=
+  local -a shown_names=() shown_urls=()
+  while [[ -z $picked ]]; do
+    query_norm=$(normalize "$boxname")
+    collect_matches "$query_norm" "$allowed" "$prefer"
+    if [[ ${#match_lines[@]} -eq 0 ]]; then
+      printf 'Keine Pakete für "%s" im Release %s.\n' "$boxname" "$tag"
+      printf '%s\n' "Anderen Boxnamen eingeben."
+      prompt_boxname ""
+      continue
+    fi
+
+    sorted=()
+    while IFS= read -r line; do
+      [[ -n $line ]] || continue
+      sorted+=("$line")
+    done < <(printf '%s\n' "${match_lines[@]}" | LC_ALL=C sort)
+    sorted_count=${#sorted[@]}
+
+    printf 'Release %s, %d Treffer:\n' "$tag" "$sorted_count"
+
+    shown_names=()
+    shown_urls=()
+    n=1
+    for line in "${sorted[@]}"; do
+    name=${line#*$'\t'}
+    name=${name#*$'\t'}
+    url=${name#*$'\t'}
+    name=${name%%$'\t'*}
+      shown_names+=("$name")
+      shown_urls+=("$url")
+      printf '  %d) %s\n' "$n" "$name"
+      n=$((n + 1))
+    done
+    printf '%s\n' "Statt der Nummer kann ein anderer Boxname eingegeben werden."
+
+    while true; do
+      read -r -p "Nummer: " choice || die "Abgebrochen."
+      if [[ $choice == [Qq] ]]; then
+        printf '%s\n' "Abgebrochen."
+        exit 0
+      fi
+      if [[ $choice =~ ^[0-9]+$ ]]; then
+        if (( choice >= 1 && choice <= sorted_count )); then
+          picked=$choice
+          break
+        fi
+        printf 'Bitte eine Nummer von 1 bis %d eingeben, oder einen anderen Boxnamen.\n' "$sorted_count"
+        continue
+      fi
+      if [[ $(normalize "$choice") == exit ]]; then
+        printf '%s\n' "Beendet."
+        exit 0
+      fi
+      if [[ $(normalize "$choice") == remove ]]; then
+        remove_packages
+        exit 0
+      fi
+      if [[ -n $(normalize "$choice") ]]; then
+        boxname=$choice
+        break
+      fi
+      printf '%s\n' "Bitte eine Nummer oder einen Boxnamen eingeben."
+    done
+  done
+
+  name=${shown_names[$((picked - 1))]}
+  url=${shown_urls[$((picked - 1))]}
+
+  local dest
+  workdir=$(mktemp -d "${TMPDIR:-/tmp}/dmxcsa.XXXXXX")
+  dest="${workdir}/${name}"
+
+  printf 'Lade %s herunter ...\n' "$name"
+  http_get "$url" "$dest"
+
+  # DMXCSA_DRY_RUN=1 lädt das Paket und zeigt den Installationsbefehl, ohne ihn auszuführen.
+  case $name in
+    *.ipk)
+      if [[ ${DMXCSA_DRY_RUN:-} == 1 ]]; then
+        printf 'DRY-RUN: opkg install --force-reinstall %s\n' "$dest"
+        exit 0
+      fi
+      command -v opkg >/dev/null 2>&1 || die "opkg wurde nicht gefunden."
+      printf 'Installiere mit opkg ...\n'
+      run_install opkg install --force-reinstall "$dest"
+      ;;
+    *.deb)
+      if [[ ${DMXCSA_DRY_RUN:-} == 1 ]]; then
+        printf 'DRY-RUN: dpkg -i %s\n' "$dest"
+        exit 0
+      fi
+      command -v dpkg >/dev/null 2>&1 || die "dpkg wurde nicht gefunden."
+      printf 'Installiere mit dpkg ...\n'
+      run_install dpkg -i "$dest"
+      ;;
+    *)
+      die "Unbekanntes Paketformat: $name"
+      ;;
+  esac
+  printf '%s\n' "Fertig."
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  main "$@"
+fi
+MS_DATEI_ENDE_2
+  mkdir -p "$1/usr/lib/dmxcsa-installer"
+  cat > "$1/usr/lib/dmxcsa-installer/dmxcsa-auto" <<'MS_DATEI_ENDE_3'
+#!/usr/bin/env bash
+# dmxcsa-auto: automatische Modulauswahl (--auto) fuer Ms und den dmxcsa-Updater.
+# Basis: dmxcsa aus dem dmxcsa-installer 1.0.11, mit -k und Paketformat-Erkennung
+# aus dem neuen dmxcsa-Skript. Zum Bedienen per Hand: /usr/bin/dmxcsa
+set -euo pipefail
+
+API_URL="https://api.github.com/repos/oe-alliance-kernels/dmxcsa-modules/releases/latest"
+workdir=
+
+cleanup() {
+  if [[ -n ${workdir:-} ]]; then
+     rm -rf -- "$workdir"
+  fi
+}
+trap cleanup EXIT
+
+die() {
+  printf '%s\n' "$*" >&2
+  exit 1
+}
+
+usage() {
+  cat <<'EOF'
+Verwendung: dmxcsa [--ipk|--deb]
+
+Liest den Boxnamen vom Webinterface auf http://localhost.
+Enter übernimmt den erkannten Namen, eine eigene Eingabe ersetzt ihn.
+Danach sucht das Script passende Pakete im aktuellen Release
+https://github.com/oe-alliance-kernels/dmxcsa-modules/releases/latest
+und installiert die gewählte Nummer. Statt einer Nummer kann auch ein
+anderer Boxname eingegeben werden.
+
+Ohne Option gilt opkg/.ipk, sobald opkg installiert ist, sonst dpkg/.deb.
+EOF
+}
+
+normalize() {
+  local s=${1,,}
+  printf '%s' "${s//[^a-z0-9]/}"
+}
+
+detect_ext() {
+  # wie package_order im neuen dmxcsa: opkg-System -> ipk, sonst dpkg (DreamOS) -> deb
+  if [[ -d /etc/opkg || -d /var/lib/opkg ]]; then
+     printf '%s\n' ipk
+  elif command -v dpkg >/dev/null 2>&1; then
+     printf '%s\n' deb
+  elif command -v opkg >/dev/null 2>&1; then
+     printf '%s\n' ipk
+  else
+     return 1
+  fi
+}
+
+http_get() {
+  local url=$1 dest=$2
+  local code
+  if command -v curl >/dev/null 2>&1; then   # sonst wget (ohne curl)
+     code=$(curl -kfsSL --retry 3 --retry-delay 1 -A dmxcsa -o "$dest" -w '%{http_code}' "$url") || true
+  elif command -v wget >/dev/null 2>&1; then
+     local wo="-T 30"
+     wget --version 2>/dev/null | grep -q 'GNU Wget' && wo="-t 3 -T 30"
+     if wget -q $wo -O "$dest" -U dmxcsa "$url"; then
+        code=200
+     else
+        code=000
+     fi
+  else
+     die "curl oder wget wird benötigt."
+  fi
+  [[ $code == 200 ]] || die "Download fehlgeschlagen (HTTP ${code}): ${url}"
+  [[ -s $dest ]] || die "Download ist leer: ${url}"
+}
+
+box_token() {
+  local stem=${1%.*}
+  printf '%s' "${stem##*_}"
+}
+
+trim_left() {
+  printf '%s' "${1#"${1%%[![:space:]]*}"}"
+}
+
+field_value() {
+  local value=$1
+  value=${value#*:}
+  value=$(trim_left "$value")
+  value=${value#\"}
+  value=${value%%\"*}
+  value=${value%$'\r'}
+  printf '%s' "$value"
+}
+
+load_release() {
+  local json=$1 line url name
+  [[ -s $json ]] || die "Release-Antwort ist leer."
+  command -v tr >/dev/null 2>&1 || die "tr wird benötigt."
+  tag=
+  release_names=()
+  release_urls=()
+  ko_names=()
+  while IFS= read -r line || [[ -n $line ]]; do
+    case $line in
+       *'"tag_name"'*)
+         if [[ -z $tag ]]; then
+            tag=$(field_value "$line")
+         fi
+           ;;
+        *browser_download_url*)
+           url=$(field_value "$line")
+           name=${url##*/}
+           name=${name//%20/ }
+           case $name in
+              *.ko) ko_names+=("$name") ;;
+              *.ipk|*.deb)
+                release_names+=("$name")
+                release_urls+=("$url")
+                ;;
+           esac
+           ;;
+      esac
+    done < <(tr ',' '\n' < "$json" | grep -e '"tag_name"' -e browser_download_url)
+    [[ -n $tag ]] || die "Release-Antwort enthält keinen Tag."
+}
+
+collect_matches() {
+  local query_norm=$1 ext=$2
+  local i name url token token_norm rank
+  match_lines=()
+  for i in "${!release_names[@]}"; do
+    name=${release_names[$i]}
+    url=${release_urls[$i]}
+    [[ $name == *.$ext ]] || continue
+    token=$(box_token "$name")
+    token_norm=$(normalize "$token")
+    [[ -n $token_norm ]] || continue
+    rank=
+    if [[ $token_norm == "$query_norm" ]]; then
+       rank=0
+    elif [[ $token_norm == "$query_norm"* ]]; then
+       rank=1
+    elif [[ $token_norm == *"$query_norm"* ]]; then
+       rank=2
+    elif [[ $query_norm == *kernelmodule* && $query_norm == *"$token_norm"* ]]; then
+       rank=3
+    else
+       continue
+    fi
+    match_lines+=("${rank}"$'\t'"${name}"$'\t'"${url}")
+  done
+}
+
+refine_boxname() {
+  local _boxname=$1
+  if [[ $_boxname == *UHD* ]]; then
+     _boxname=${_boxname//UHD/}
+  fi
+  if [[ $_boxname == *4k* ]]; then
+     _boxname=${_boxname// /}
+  fi
+  if [[ $_boxname == " "* ]]; then
+     _boxname=${_boxname#" "}
+  fi
+  if [[ $_boxname == "one" ]]; then
+     _boxname=dreamone
+  elif [[ $_boxname == "two" ]]; then
+     _boxname=dreamtwo
+  fi
+  _boxname=${_boxname// /}
+  printf '%s' "$_boxname"
+}
+
+detect_boxname() {
+  local SESSIONID _boxname
+  if ! command -v curl >/dev/null 2>&1; then
+     # ohne curl: dieselbe Abfrage mit wget (OpenWebif braucht meist keine Session)
+     command -v wget >/dev/null 2>&1 || return 1
+     _boxname=$(wget -q -T 10 -O - "http://127.0.0.1/web/deviceinfo" 2>/dev/null | sed -n "s|.*<e2devicename>\(.*\)</e2devicename>.*|\1|p" | head -n 1)
+     _boxname=$(refine_boxname "$_boxname")
+     [[ -n $(normalize "$_boxname") ]] || return 1
+     printf '%s' "$_boxname"
+     return 0
+  fi
+  # Dieselben Aufrufe wie in der erprobten Box-Erkennung. pipefail ist dort aus,
+  # sonst bricht grep ohne Treffer die Erkennung beim Start ab.
+  set +o pipefail
+  SESSIONID=`curl -ks -X POST "http://localhost/web/session" | grep -o -E "<e2sessionid>(.*)</e2sessionid>" |sed "s|.*<e2sessionid>\(.*\)</e2sessionid>.*|\\1|"`
+  _boxname=`curl -ks -X POST "http://localhost/web/deviceinfo?&sessionid=$SESSIONID" | grep -o -E "<e2devicename>(.*)</e2devicename>" |sed "s|.*<e2devicename>\(.*\)</e2devicename>.*|\\1|"`
+  set -o pipefail
+  if [[ -n $SESSIONID ]]; then
+     printf 'Session-ID: %s\n' "$SESSIONID" >&2
+  fi
+  _boxname=$(refine_boxname "$_boxname")
+  [[ -n $(normalize "$_boxname") ]] || return 1
+  printf '%s' "$_boxname"
+}
+
+prompt_boxname() {
+  local detected=${1-}
+  local entered
+  while true; do
+    if [[ -n $detected ]]; then
+       printf 'Erkannter Boxname: \e[97m%s\e[0m\n' "$detected"
+       printf '%s\n' "Enter übernimmt ihn, oder einen anderen Boxnamen eingeben."
+    fi
+    read -r -p "Boxname: " entered || die "Abgebrochen."
+    if [[ -z $entered && -n $detected ]]; then
+       entered=$detected
+    fi
+    if [[ -n $(normalize "$entered") ]]; then
+       boxname=$entered
+       return 0
+    fi
+    printf '%s\n' "Bitte einen Boxnamen eingeben."
+  done
+}
+
+# Ohne Rückfragen: Boxname aus Hostname, sonst Webinterface. Installiert wird nur
+# bei genau einem exakten Paket UND einem Modul für Box plus laufenden Kernel.
+auto_select() {
+  local ext=$1 kernel cand q line ko base hits
+  kernel=$(uname -r)
+  for cand in "$(hostname || true)" "$(detect_boxname || true)"; do
+    q=$(normalize "$cand")
+    [[ -n $q ]] || continue
+    collect_matches "$q" "$ext"
+    hits=()
+    for line in ${match_lines[@]+"${match_lines[@]}"}; do
+       [[ $line == 0$'\t'* ]] && hits+=("${line#*$'\t'}")
+    done
+    [[ ${#hits[@]} -eq 1 ]] || continue
+    for ko in ${ko_names[@]+"${ko_names[@]}"}; do
+       base=${ko#dmxcsa-}
+       base=${base%.ko}
+       if [[ $base == *-"$kernel" && $(normalize "${base%-"$kernel"}") == "$q" ]]; then
+          auto_name=${hits[0]%%$'\t'*}
+          auto_url=${hits[0]#*$'\t'}
+          printf 'Box %s, Kernel %s: %s\n' "$cand" "$kernel" "$auto_name"
+          return 0
+       fi
+    done
+    die "Paket für ${cand} gefunden, aber kein Modul für Kernel ${kernel}. Nichts installiert."
+  done
+  die "Box nicht eindeutig erkannt. Bitte dmxcsa ohne --auto starten."
+}
+
+run_install() {
+  if [[ $(id -u) -eq 0 ]]; then
+     "$@"
+  elif command -v sudo >/dev/null 2>&1; then
+     sudo "$@"
+  else
+     die "Bitte als root starten."
+  fi
+}
+
+main() {
+local forced= ext boxname query_norm json sorted_count
+forced=
+local auto=
+while [[ $# -gt 0 ]]; do
+  case $1 in
+     --ipk) forced=ipk ;;
+     --deb) forced=deb ;;
+     --auto) auto=1 ;;
+     -h|--help) usage; exit 0 ;;
+     *) die "Unbekannte Option: $1 (siehe --help)" ;;
+  esac
+  shift
+done
+
+if [[ -n $forced ]]; then
+   ext=$forced
+else
+   ext=$(detect_ext) || die "Weder opkg noch dpkg gefunden."
+fi
+
+local detected=
+if [[ -z $auto ]]; then
+   detected=$(detect_boxname || true)
+   prompt_boxname "$detected"
+fi
+
+json=$(mktemp)
+trap 'rm -f "$json"' RETURN
+printf '%s\n' "Suche im aktuellen Release ..."
+http_get "$API_URL" "$json"
+load_release "$json"
+rm -f "$json"
+trap - RETURN
+
+local sorted=() line name url choice n picked=
+local -a shown_names=() shown_urls=()
+if [[ -n $auto ]]; then
+   auto_select "$ext"
+   shown_names=("$auto_name")
+   shown_urls=("$auto_url")
+   picked=1
+fi
+while [[ -z $picked ]]; do
+   query_norm=$(normalize "$boxname")
+   collect_matches "$query_norm" "$ext"
+   if [[ ${#match_lines[@]} -eq 0 ]]; then
+      printf 'Keine .%s-Pakete für "%s" im Release %s.\n' "$ext" "$boxname" "$tag"
+      printf '%s\n' "Anderen Boxnamen eingeben."
+      prompt_boxname ""
+      continue
+   fi
+
+  sorted=()
+  while IFS= read -r line; do
+    [[ -n $line ]] || continue
+    sorted+=("$line")
+  done < <(printf '%s\n' "${match_lines[@]}" | LC_ALL=C sort)
+  sorted_count=${#sorted[@]}
+
+  local manager=opkg
+  [[ $ext == deb ]] && manager=dpkg
+  printf 'Release %s, %d Treffer (.%s, %s):\n' "$tag" "$sorted_count" "$ext" "$manager"
+
+  shown_names=()
+  shown_urls=()
+  n=1
+  for line in "${sorted[@]}"; do
+    name=${line#*$'\t'}
+    url=${name#*$'\t'}
+    name=${name%%$'\t'*}
+    shown_names+=("$name")
+    shown_urls+=("$url")
+        printf ' %d) %s\n' "$n" "$name"
+        n=$((n + 1))
+      done
+      printf '%s\n' "Statt der Nummer kann ein anderer Boxname eingegeben werden."
+
+    while true; do
+       read -r -p "Nummer: " choice || die "Abgebrochen."
+       if [[ $choice == [Qq] ]]; then
+          printf '%s\n' "Abgebrochen."
+          exit 0
+       fi
+       if [[ $choice =~ ^[0-9]+$ ]]; then
+          if (( choice >= 1 && choice <= sorted_count )); then
+             picked=$choice
+             break
+          fi
+          printf 'Bitte eine Nummer von 1 bis %d eingeben, oder einen anderen Boxnamen.\n' "$sorted_count"
+          continue
+       fi
+       if [[ -n $(normalize "$choice") ]]; then
+          boxname=$choice
+          break
+       fi
+       printf '%s\n' "Bitte eine Nummer oder einen Boxnamen eingeben."
+    done
+  done
+
+    name=${shown_names[$((picked - 1))]}
+    url=${shown_urls[$((picked - 1))]}
+
+    local dest
+    workdir=$(mktemp -d "${TMPDIR:-/tmp}/dmxcsa.XXXXXX")
+    dest="${workdir}/${name}"
+
+    printf 'Lade %s herunter ...\n' "$name"
+    http_get "$url" "$dest"
+
+    # DMXCSA_DRY_RUN=1 lädt das Paket und zeigt den Installationsbefehl, ohne ihn auszuführen.
+    if [[ ${DMXCSA_DRY_RUN:-} == 1 ]]; then
+       if [[ $ext == ipk ]]; then
+          printf 'DRY-RUN: opkg install --force-reinstall %s\n' "$dest"
+       else
+          printf 'DRY-RUN: dpkg -i %s\n' "$dest"
+       fi
+       exit 0
+    fi
+
+    if [[ $ext == ipk ]]; then
+       command -v opkg >/dev/null 2>&1 || die "opkg wurde nicht gefunden."
+       printf 'Installiere mit opkg ...\n'
+       # Feed Pakete vertragen sich nicht mit dem GitHub Paket: erst jetzt entfernen,
+       # nachdem der Download geklappt hat
+       local p
+       for p in dmxcsa "kernel-module-dmxcsa-$(uname -r)"; do
+         if [[ -n $(opkg list-installed "$p") ]]; then run_install opkg remove "$p"; fi
+       done
+       run_install opkg install --force-reinstall "$dest"
+    else
+       command -v dpkg >/dev/null 2>&1 || die "dpkg wurde nicht gefunden."
+       printf 'Installiere mit dpkg ...\n'
+       run_install dpkg -i "$dest"
+    fi
+    printf '%s\n' "Fertig."
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+   main "$@"
+fi
+MS_DATEI_ENDE_3
+  mkdir -p "$1/usr/lib/dmxcsa-installer"
+  cat > "$1/usr/lib/dmxcsa-installer/feed.sh" <<'MS_DATEI_ENDE_4'
+#!/bin/sh
+# Zuerst der openATV Feed. Ende 0 = installiert, sonst nimmt postinst GitHub.
+# (dmxcsa-installer 1.0.11, unveraendert)
+k=$(uname -r)
+mod="kernel-module-dmxcsa-$k"
+aus() { echo "Feed nicht benutzt: $*"; exit 1; }
+
+opkg update || echo "Hinweis: opkg update meldet Fehler."
+
+# Nur wenn BEIDE Pakete in einer openATV Quelle stehen
+for p in dmxcsa "$mod"; do
+  grep -qx "Package: $p" /var/lib/opkg/lists/openatv-* 2>/dev/null || aus "$p fehlt im openATV Feed"
+done
+
+# Erst herunterladen: am alten Stand wird nichts geaendert, wenn das nicht klappt
+tmp=$(mktemp -d /tmp/dmxcsa-feed.XXXXXX) || aus "kein Platz in /tmp"
+( cd "$tmp" && opkg download dmxcsa && opkg download "$mod" )
+rc=$?
+anzahl=$(ls "$tmp"/*.ipk 2>/dev/null | grep -c .)
+rm -rf "$tmp"
+[ "$rc" = 0 ] && [ "$anzahl" -ge 2 ] || aus "Pakete nicht ladbar"
+
+# Paket von GitHub (aeltere Installation) zuerst sauber entfernen
+if [ -n "$(opkg list-installed kernel-module-dmxcsa)" ]; then
+   opkg remove kernel-module-dmxcsa || aus "altes Paket nicht entfernbar"
+fi
+
+opkg install --force-reinstall dmxcsa "$mod" || aus "Installation fehlgeschlagen"
+
+[ -f "/lib/modules/$k/extra/dmxcsa.ko" ] || aus "Moduldatei fehlt"
+[ -x /etc/init.d/dmxcsa ] || aus "Startskript fehlt"
+ls /etc/rcS.d/S*dmxcsa >/dev/null 2>&1 || update-rc.d dmxcsa start 66 S . >/dev/null 2>&1
+echo "Quelle: openATV Feed"
+exit 0
+MS_DATEI_ENDE_4
+  mkdir -p "$1/usr/lib/dmxcsa-installer"
+  cat > "$1/usr/lib/dmxcsa-installer/tv.sh" <<'MS_DATEI_ENDE_5'
+# Meldungen am Fernseher ueber OpenWebif - nur mit wget (kein curl noetig)
+#   tv TYP TEXT SEKUNDEN   (1 Info, 2 Warnung, 3 Fehler; 0 = bleibt bis OK)
+#   tvzu                   offene Meldung schliessen (Taste Exit)
+#   neustart               Box neu starten (Webif, sonst reboot)
+
+# Text fuer die URL kodieren (jedes Byte als %XX, auch Umlaute/Zeilenumbrueche).
+# Mehrere Wege, weil das od von BusyBox je nach Image stark abgespeckt ist (z. B. VTI: kein -A/-t).
+urlenc() {
+  h=$(printf '%s' "$1" | od -An -tx1 -v 2>/dev/null | tr -d ' \n')
+  if [ -z "$h" ]; then
+    # abgespecktes od: nur -b (oktal) -> selbst in hex umrechnen
+    h=$(printf '%s' "$1" | od -b -v 2>/dev/null | awk '{ for (i = 2; i <= NF; i++) { o = $i; d = 0
+         for (j = 1; j <= length(o); j++) d = d * 8 + substr(o, j, 1); printf "%02x", d } }')
+  fi
+  if [ -z "$h" ] && command -v hexdump >/dev/null 2>&1; then
+    h=$(printf '%s' "$1" | hexdump -v -e '/1 "%02x"')
+  fi
+  printf '%s' "$h" | sed 's/\(..\)/%\1/g'
+}
+
+_webif() { wget -q -T 10 -O - "http://127.0.0.1/web/$1" 2>/dev/null; }
+
+_sid() {
+  sid=$(wget -q -T 10 -O - --post-data='' http://127.0.0.1/web/session 2>/dev/null \
+        | sed -n 's|.*<e2sessionid>\(.*\)</e2sessionid>.*|\1|p')
+  if [ -n "$sid" ]; then sidarg="&sessionid=$sid"; else sidarg=""; fi
+}
+
+tv() {
+  _sid
+  r=$(_webif "message?text=$(urlenc "$2")&type=$1&timeout=${3:-0}$sidarg")
+  case $r in *[Tt]rue*) return 0 ;; *) echo "Hinweis: TV-Meldung nicht moeglich."; return 1 ;; esac
+}
+
+tvzu() {
+  _sid
+  _webif "remotecontrol?command=174$sidarg" >/dev/null || echo "Hinweis: Meldung nicht geschlossen."
+  sleep 3
+}
+
+neustart() {
+  _sid
+  _webif "powerstate?newstate=2$sidarg" >/dev/null
+  sleep 60
+  # Laeuft dieses Script noch, hat der Neustart ueber das Webif nicht geklappt
+  echo "Webif-Neustart ohne Wirkung, starte mit reboot neu ..."
+  sync
+  reboot
+}
+MS_DATEI_ENDE_5
+  mkdir -p "$1/etc/init.d"
+  cat > "$1/etc/init.d/dmxcsa-updater" <<'MS_DATEI_ENDE_6'
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          dmxcsa-updater
+# Required-Start:    $network
+# Default-Start:     2 3 4 5
+# Default-Stop:
+# Short-Description: dmxcsa beim Start pruefen und aktuell halten
+### END INIT INFO
+PID=/var/run/dmxcsa-updater.pid
+stop() { [ -f "$PID" ] && kill "$(cat "$PID")" 2>/dev/null; rm -f "$PID"; }
+case "$1" in
+  start)   # beim Boot: nach 2 Minuten pruefen, ohne cron danach jede Stunde
+    stop   # nie zwei Schleifen
+    sh -c 'echo $$ > /var/run/dmxcsa-updater.pid
+           sleep 120
+           /usr/bin/dmxcsa-update --boot
+           grep -q "^CRON=loop" /etc/dmxcsa-updater/state 2>/dev/null && exec /usr/bin/dmxcsa-update --loop
+           rm -f /var/run/dmxcsa-updater.pid' </dev/null >/dev/null 2>&1 &
+    ;;
+  loop)    # nur die Stunden-Schleife (nach der Installation, ohne cron)
+    stop
+    sh -c 'echo $$ > /var/run/dmxcsa-updater.pid
+           exec /usr/bin/dmxcsa-update --loop' </dev/null >/dev/null 2>&1 &
+    ;;
+  stop) stop ;;
+esac
+exit 0
+MS_DATEI_ENDE_6
+  mkdir -p "$1/etc/init.d"
+  cat > "$1/etc/init.d/dmxcsa-depmod" <<'MS_DATEI_ENDE_7'
+#!/bin/sh
+# Laeuft beim Start VOR /etc/init.d/dmxcsa (S66): fehlt das Modul im Modulverzeichnis,
+# wird das Verzeichnis erneuert, damit modprobe es findet.
+[ "$1" = start ] || exit 0
+PATH="$PATH:/sbin:/usr/sbin:/bin:/usr/bin"
+k=$(uname -r)
+[ -f "/lib/modules/$k/extra/dmxcsa.ko" ] || exit 0
+grep -q 'dmxcsa\.ko' "/lib/modules/$k/modules.dep" 2>/dev/null && exit 0
+echo "$(date) Eintrag fehlt, depmod -a" >> /etc/dmxcsa-boot.log
+depmod -a >> /etc/dmxcsa-boot.log 2>&1
+exit 0
+MS_DATEI_ENDE_7
+  mkdir -p "$1/etc/init.d"
+  cat > "$1/etc/init.d/dmxcsa-meldung" <<'MS_DATEI_ENDE_8'
+#!/bin/sh
+# Zeigt EINMAL nach dem Neustart an, ob das Modul laeuft.
+[ "$1" = start ] || exit 0
+[ -f /etc/dmxcsa-pruefen ] || exit 0
+(
+  . /usr/lib/dmxcsa-installer/tv.sh
+  sleep 60
+  if grep -q 'enabled=1' /proc/dmxcsa 2>/dev/null; then
+    typ=1; text="dmxcsa ist installiert und läuft.
+
+Mit OK schließen."
+    # OSCam Einstellung nur LESEN, nichts aendern
+    # 1. Ordner des laufenden OSCam (-c oder --config-dir)
+    confs=$(for p in /proc/[0-9]*/cmdline; do
+      tr '\0' '\n' < "$p" 2>/dev/null | awk '
+        NR == 1 { n = $0; sub(/.*\//, "", n); if (tolower(n) !~ /oscam/) exit }
+        want { print; exit }
+        $0 == "-c" || $0 == "--config-dir" { want = 1; next }
+        /^--config-dir=/ { sub(/^[^=]*=/, ""); print; exit }'
+    done | sort -u | while read -r d; do [ -f "${d%/}/oscam.conf" ] && echo "${d%/}/oscam.conf"; done)
+    # 2. Sonst im Standardordner samt Unterordnern suchen
+    [ -n "$confs" ] || confs=$(find /etc/tuxbox/config/ -follow -name oscam.conf 2>/dev/null)
+    anzahl=$(printf '%s\n' "$confs" | grep -c .)
+    conf=$confs
+    if [ "$anzahl" -gt 1 ]; then
+      typ=2; text="dmxcsa läuft.
+
+OSCam Einstellung konnte nicht geprüft werden.
+
+Mit OK schließen."
+    elif [ "$anzahl" -eq 0 ]; then
+      typ=2; text="dmxcsa läuft.
+
+OSCam wurde nicht gefunden.
+
+Mit OK schließen."
+    elif ! awk '{ sub(/\r$/, "") }
+                /^[ \t]*\[/ { d = ($0 ~ /^[ \t]*\[dvbapi\]/) }
+                d && /^[ \t]*extended_cw_api[ \t]*=/ { v = $0; sub(/^[^=]*=[ \t]*/, "", v); sub(/[ \t]*(#.*)?$/, "", v) }
+                END { exit (v == "1") ? 0 : 1 }' "$conf"; then
+      typ=2; text="dmxcsa läuft.
+
+In OSCam fehlt noch:
+extended_cw_api = 1
+
+Mit OK schließen."
+    fi
+  else
+    typ=3; text="dmxcsa läuft NICHT.
+
+1. Mit OK schließen.
+2. Box noch einmal neu starten."
+  fi
+  i=0
+  while [ "$i" -lt 18 ]; do
+     if tv "$typ" "$text" 0; then
+        [ "$typ" != 3 ] && rm -f /etc/dmxcsa-pruefen
+        exit 0
+     fi
+     i=$((i+1)); sleep 10
+  done
+) </dev/null >/tmp/dmxcsa-meldung.log 2>&1 &
+exit 0
+MS_DATEI_ENDE_8
+}
+
+SUMMEN='6e7718f8475a766946787413a1a0873a5732580766ab73730d53a172940c8467  usr/bin/dmxcsa-update
+aec3fe35499705483b1060b89a98acee555e81dd8d8861154c6be18ca1449ddc  usr/bin/dmxcsa
+bcd23bc1432b7be194ed13d9372b047e7ace0dbb91638b8c570ddafd414047e3  usr/lib/dmxcsa-installer/dmxcsa-auto
+ca7d0300dcd8b7e439282f1d30b92e90224f5167d7dd01434dc76017e35b34d5  usr/lib/dmxcsa-installer/feed.sh
+de9e04a172607fa5f0ee37949a3f2fda5f7c49c6ab518b247ce51b8e9a06f667  usr/lib/dmxcsa-installer/tv.sh
+ac630b4529f419409f830a1a1d69a272a3177aa6202eb7b63cf172afe3dc9d0f  etc/init.d/dmxcsa-updater
+e51a891e4d5a5d8881b654e9c60a9fa5e2f04b8d84d9f02c0350cd26f8c8ad84  etc/init.d/dmxcsa-depmod
+f7fcf17478fd4104b872d64561a8c1257e757692b8cf7488ce16e7f937788c31  etc/init.d/dmxcsa-meldung'
+
 main() {
   echo ""
   echo "  dmxcsa-Updater $VERSION"
@@ -111,31 +1420,19 @@ main() {
     echo ""; exit 0
   fi
   command -v wget >/dev/null 2>&1 || fail "wget fehlt."
-  WOPT=$(wopts); : > "$WLOG"
+
   tmp=$(mktemp -d /tmp/dmxup.XXXXXX) || fail "/tmp ist voll."
-  say "Lade Dateien ..."
-  lade_von "$BASE" "$tmp/a"; rc=$?
-  if [ "$rc" = 0 ]; then
-    src="$tmp/a"
-  else
-    [ "$rc" = 2 ] && say "jsDelivr lieferte unpassende Dateien, lade alles direkt von GitHub ..." \
-                  || say "jsDelivr antwortet nicht, lade alles direkt von GitHub ..."
-    lade_von "$CDN" "$tmp/b"; rc=$?
-    if [ "$rc" != 0 ]; then
-      rm -rf "$tmp"
-      [ "$rc" = 2 ] && fail "Pruefsumme falsch - nichts installiert."
-      if ! nslookup github.com >/dev/null 2>&1 && ! ping -c 1 -W 3 github.com >/dev/null 2>&1; then
-        fail "Kein DNS: github.com nicht gefunden. Im Netzwerk-Menue einen Nameserver eintragen."
-      fi
-      fail "Download fehlgeschlagen (jsDelivr und GitHub). $(grund)"
-    fi
-    src="$tmp/b"
+  schreibe_dateien "$tmp" || { rm -rf "$tmp"; fail "/tmp ist voll."; }
+  if command -v sha256sum >/dev/null 2>&1; then
+    printf '%s\n' "$SUMMEN" > "$tmp/SHA256SUMS"
+    ( cd "$tmp" && sha256sum -c SHA256SUMS >/dev/null 2>&1 ) || { rm -rf "$tmp"; fail "Datei unvollstaendig geladen - bitte erneut ausfuehren."; }
+    say "Pruefsummen OK"
   fi
 
   alte_pakete_weg
   for f in $FILES; do
     mkdir -p "$ROOT/$(dirname "$f")"
-    cp "$src/$f" "$ROOT/$f.neu" && mv -f "$ROOT/$f.neu" "$ROOT/$f" && chmod 755 "$ROOT/$f"
+    cp "$tmp/$f" "$ROOT/$f.neu" && mv -f "$ROOT/$f.neu" "$ROOT/$f" && chmod 755 "$ROOT/$f"
   done
   chmod 644 "$ROOT/usr/lib/dmxcsa-installer/tv.sh"
   rm -rf "$tmp"
@@ -147,7 +1444,7 @@ main() {
   rc_add dmxcsa-updater 99 D
   /usr/bin/dmxcsa-update --setup-cron </dev/null 2>/dev/null | sed 's/^/  /'
 
-  # Ohne cron: Stunden-Schleife sofort starten (erste Schleifen-Pruefung in 1 Stunde)
+  # Ohne cron: Stunden-Schleife sofort starten
   if grep -q '^CRON=loop' /etc/dmxcsa-updater/state 2>/dev/null; then
     /etc/init.d/dmxcsa-updater loop
     say "Stuendliche Pruefung gestartet (ohne cron)"

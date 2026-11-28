@@ -33,8 +33,8 @@ wget -T 15 -O /tmp/i.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@1ad4ce8/dmx
 - prüft **jede Stunde** und bei jedem Start, installiert neue dmxcsa-Versionen (openATV-Feed oder GitHub)
 - fehlt das Modul (z. B. nach Kernel-Update), wird es installiert
 - Box im Standby (ohne Aufnahme): Neustart automatisch · Box an: Fenster **„Jetzt neu starten? Ja / Nein“** (einmal pro Version)
-- alle Dateien werden per SHA256 geprüft, sonst wird nichts installiert
-- lädt über jsDelivr (schnell); antwortet das nicht, automatisch direkt von GitHub (Zeitlimit, Fortschritt je Datei)
+- alle Programmdateien werden per SHA256 geprüft; unvollständiger Download → nichts wird installiert
+- alles steckt in **einer** Datei (`install.sh`), nur ein Download nötig
 - ersetzt `dmxcsa-installer` 1.0.11 bzw. die alte Updater-ipk (Modul bleibt); mit Ms nicht nötig (Ms enthält den Updater)
 - Status: `dmxcsa-update --status` · sofort prüfen: `dmxcsa-update --now` · Protokoll: `/etc/dmxcsa-updater/update.log`
 
