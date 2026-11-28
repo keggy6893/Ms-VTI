@@ -9,7 +9,7 @@
 # Haelt dmxcsa automatisch aktuell (stuendlich + beim Start). OSCam wird nicht angefasst.
 # Diese Datei ist automatisch erzeugt (gen_install.py) - alle Programmdateien stehen unten in schreibe_dateien().
 
-VERSION=1.0.11
+VERSION=1.0.12
 FILES="usr/bin/dmxcsa-update usr/bin/dmxcsa usr/lib/dmxcsa-installer/dmxcsa-auto usr/lib/dmxcsa-installer/feed.sh usr/lib/dmxcsa-installer/tv.sh etc/init.d/dmxcsa-updater etc/init.d/dmxcsa-depmod etc/init.d/dmxcsa-meldung usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/__init__.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py lib/systemd/system/dmxcsa-updater.service"
 ROOT=${DMXUP_ROOT:-}
 
@@ -61,7 +61,7 @@ schreibe_dateien() { # zielverzeichnis
   mkdir -p "$1/usr/bin"
   cat > "$1/usr/bin/dmxcsa-update" <<'MS_DATEI_ENDE_1'
 #!/bin/sh
-# dmxcsa-Updater 1.0.11: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
+# dmxcsa-Updater 1.0.12: dmxcsa automatisch installieren und aktuell halten (OSCam wird nicht angefasst)
 # Braucht nur wget (kein curl).
 #   --first       direkt nach der ipk-Installation (installiert ggf. + Neustart wie das Original)
 #   --install     nur installieren, kein Neustart
@@ -1240,9 +1240,14 @@ prompt_boxname() {
 # Ohne Rückfragen: Boxname aus Hostname, sonst Webinterface. Installiert wird nur
 # bei genau einem exakten Paket UND einem Modul für Box plus laufenden Kernel.
 auto_select() {
-  local ext=$1 kernel cand q line ko base hits
+  local ext=$1 kernel cand q line ko base hits kb
   kernel=$(uname -r)
-  for cand in "$(hostname || true)" "$(detect_boxname || true)"; do
+  local kfull stbm
+  kfull=$(sed -n 's/^Linux version \([0-9][0-9.]*\).*/\1/p' /proc/version 2>/dev/null | head -n 1)
+  stbm=$(head -n 1 /proc/stb/info/model 2>/dev/null)
+  [[ -z $stbm && -r /proc/stb/info/vumodel ]] && stbm="vu$(head -n 1 /proc/stb/info/vumodel)"
+  stbm=$(refine_boxname "$stbm")
+  for cand in "$(hostname || true)" "$(detect_boxname || true)" "$stbm"; do
     q=$(normalize "$cand")
     [[ -n $q ]] || continue
     collect_matches "$q" "$ext"
@@ -1254,7 +1259,9 @@ auto_select() {
     for ko in ${ko_names[@]+"${ko_names[@]}"}; do
        base=${ko#dmxcsa-}
        base=${base%.ko}
-       if [[ $base == *-"$kernel" && $(normalize "${base%-"$kernel"}") == "$q" ]]; then
+       kb=${base#*-}; kb=${kb%-noneon}   # Kernel aus dem Modulnamen
+       if [[ $base == *-"$kernel" && $(normalize "${base%-"$kernel"}") == "$q" ]] || \
+          { [[ $(normalize "${base%%-*}") == "$q" ]] && [[ ( -n $kfull && $kb == "$kfull"* ) || $kb == "$kernel".* ]]; }; then
           auto_name=${hits[0]%%$'\t'*}
           auto_url=${hits[0]#*$'\t'}
           printf 'Box %s, Kernel %s: %s\n' "$cand" "$kernel" "$auto_name"
@@ -1761,9 +1768,9 @@ WantedBy=multi-user.target
 MS_DATEI_ENDE_11
 }
 
-SUMMEN='d2138df45db995f85cd04b820e5d21e5a86e991a4e2c339d052e5445ab6a2435  usr/bin/dmxcsa-update
+SUMMEN='bdf9b4592b597d7eb8df405f00816b5be5f275fbfd8b958b63c7f62a0af19d26  usr/bin/dmxcsa-update
 aec3fe35499705483b1060b89a98acee555e81dd8d8861154c6be18ca1449ddc  usr/bin/dmxcsa
-7e56617fed35a01f6e5f61f9c519226df62d963ef72014d4ec7e4cedc078c011  usr/lib/dmxcsa-installer/dmxcsa-auto
+ea52a3c2953b7e911fd0c7179f78dbfa083760f109c04d9df5c6282bb3558241  usr/lib/dmxcsa-installer/dmxcsa-auto
 ca7d0300dcd8b7e439282f1d30b92e90224f5167d7dd01434dc76017e35b34d5  usr/lib/dmxcsa-installer/feed.sh
 de9e04a172607fa5f0ee37949a3f2fda5f7c49c6ab518b247ce51b8e9a06f667  usr/lib/dmxcsa-installer/tv.sh
 ac630b4529f419409f830a1a1d69a272a3177aa6202eb7b63cf172afe3dc9d0f  etc/init.d/dmxcsa-updater

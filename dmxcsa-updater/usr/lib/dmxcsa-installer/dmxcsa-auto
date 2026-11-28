@@ -219,9 +219,14 @@ prompt_boxname() {
 # Ohne Rückfragen: Boxname aus Hostname, sonst Webinterface. Installiert wird nur
 # bei genau einem exakten Paket UND einem Modul für Box plus laufenden Kernel.
 auto_select() {
-  local ext=$1 kernel cand q line ko base hits
+  local ext=$1 kernel cand q line ko base hits kb
   kernel=$(uname -r)
-  for cand in "$(hostname || true)" "$(detect_boxname || true)"; do
+  local kfull stbm
+  kfull=$(sed -n 's/^Linux version \([0-9][0-9.]*\).*/\1/p' /proc/version 2>/dev/null | head -n 1)
+  stbm=$(head -n 1 /proc/stb/info/model 2>/dev/null)
+  [[ -z $stbm && -r /proc/stb/info/vumodel ]] && stbm="vu$(head -n 1 /proc/stb/info/vumodel)"
+  stbm=$(refine_boxname "$stbm")
+  for cand in "$(hostname || true)" "$(detect_boxname || true)" "$stbm"; do
     q=$(normalize "$cand")
     [[ -n $q ]] || continue
     collect_matches "$q" "$ext"
@@ -233,7 +238,9 @@ auto_select() {
     for ko in ${ko_names[@]+"${ko_names[@]}"}; do
        base=${ko#dmxcsa-}
        base=${base%.ko}
-       if [[ $base == *-"$kernel" && $(normalize "${base%-"$kernel"}") == "$q" ]]; then
+       kb=${base#*-}; kb=${kb%-noneon}   # Kernel aus dem Modulnamen
+       if [[ $base == *-"$kernel" && $(normalize "${base%-"$kernel"}") == "$q" ]] || \
+          { [[ $(normalize "${base%%-*}") == "$q" ]] && [[ ( -n $kfull && $kb == "$kfull"* ) || $kb == "$kernel".* ]]; }; then
           auto_name=${hits[0]%%$'\t'*}
           auto_url=${hits[0]#*$'\t'}
           printf 'Box %s, Kernel %s: %s\n' "$cand" "$kernel" "$auto_name"
