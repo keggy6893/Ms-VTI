@@ -9,9 +9,27 @@
 # Haelt dmxcsa automatisch aktuell (stuendlich + beim Start). OSCam wird nicht angefasst.
 # Diese Datei ist automatisch erzeugt (gen_install.py) - alle Programmdateien stehen unten in schreibe_dateien().
 
-VERSION=1.0.34
+VERSION=1.0.35
 FILES="usr/bin/dmxcsa-update usr/bin/dmxcsa usr/lib/dmxcsa-installer/dmxcsa-auto usr/lib/dmxcsa-installer/feed.sh usr/lib/dmxcsa-installer/tv.sh etc/init.d/dmxcsa-updater etc/init.d/dmxcsa-depmod etc/init.d/dmxcsa-meldung usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/__init__.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/layout.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/monitor.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/bilder.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.png lib/systemd/system/dmxcsa-updater.service"
 ROOT=${DMXUP_ROOT:-}
+
+# --- Schutz gegen Pipe-Start (z.B. "wget ... | sh") ---
+# Beim Pipe-Start kommt der Script-Text selbst ueber stdin, dann lassen sich die
+# eingebetteten base64-Bloecke (Heredocs) nicht zuverlaessig lesen -> Abbruch auf
+# vielen Boxen (u.a. DreamOS). In dem Fall laedt sich der Installer einmalig als
+# Datei nach und fuehrt sich korrekt aus. Als Datei gestartet (sh install.sh) passiert nichts.
+if [ -z "$DMXCSA_ALS_DATEI" ] && { [ ! -f "$0" ] || ! grep -q "B64_1" "$0" 2>/dev/null; }; then
+  echo "  Per Pipe gestartet - lade Installer als Datei nach ..."
+  for __u in     "https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/dmxcsa-updater/install.sh"     "https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI/dmxcsa-updater/install.sh"     "https://cdn.statically.io/gh/keggy6893/Ms-VTI/main/dmxcsa-updater/install.sh"     "https://rawcdn.githack.com/keggy6893/Ms-VTI/main/dmxcsa-updater/install.sh" ; do
+    if wget -q -O /tmp/dmxcsa_install.sh "$__u" && [ -s /tmp/dmxcsa_install.sh ] && head -n 1 /tmp/dmxcsa_install.sh | grep -q '^#!'; then
+      DMXCSA_ALS_DATEI=1 exec sh /tmp/dmxcsa_install.sh "$@"
+    fi
+    rm -f /tmp/dmxcsa_install.sh
+  done
+  echo "  Download fehlgeschlagen - bitte als Datei starten:"
+  echo "  cd /tmp && rm -f i.sh && wget https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/i.sh && sh i.sh"
+  exit 1
+fi
 
 say() { echo "  $*"; }
 fail() { echo ""; echo "  FEHLER: $*"; echo ""; exit 1; }
@@ -104,7 +122,7 @@ H4sIAAAAAAAC/+V9y3Ybx5LgHl+RLkEmiiZelJ/ghXUoiZJpSaSapKTbTco8RSABlgkUcFEFUg/S
 u5kPmNXsZuN/6I1XrT/pL+l4ZVZmVYGSPdOn+5zhvRaJqnxGRsY7Ane+aJ/FSTs9r91Rw+nbQRo1
 X86HUaYXqi0P1PNZEmezBbR4OJu/W8Tj80w1HoZqs7P5rbrQ4/G7b7//4V5LbU8mWh3owXmm1eVs
 cabPo0mmkxZ0fK1jGHIcnen2K72IdDLUi2UyVslyoaZxpp7oRJ9P4zE8a6mnO7t7O+rJzuvtnZ8O
-WuWFdVud1r2ve2Z50TKbTaMsTgfnKk7SLJpMYr3QiVomQxVdZEs9mSheimrsHz6MpuoqXgxVEsNK
+WuWFdVud1r1vemZ50TKbTaMsTgfnKk7SLJpMYr3QiVomQxVdZEs9mSheimrsHz6MpuoqXgxVEsNK
 VZSM9ShK0yyEiR4soiU+xGVdjTVs80LHiRosF5MQF6JUszmKF2mm+GcYL/QFNI9gatiRiucXzV1e
 AixoBvPlC8rUeDxqqa/Unl7CM/h8FWs1jFK1DyCNk2gSygzSh2bAlbib2lC0IjOG9BgsYC75SWHD
 yXACm4MFPYuWo56aL5Z6hH0RGtEkTmmoLXWYRcnw7J1q/mgH3KAR/Z8Hs7cAJmz1WMNSYNjgZ529
@@ -279,7 +297,7 @@ geAT4qSUdrHEFld149+UndSWaIgvsWjCWQSMeCgSkHMqaHhrSB0gsyKSQMXAhpfgXmeVsOsl0/yJ
 5dVKXwSLFimM/oB+zFdw+fdrnGdjcUX9278C5+M8m3QOAhh+/WiBIMjOwjzlxtMq8uyb0mEVUmhK
 awy8trfjZjV+VuCoh6e0tM3VSzPJJkXzRZ51kleXEkIpReMtXAJvXu80C/s3X7/EuZ9kq/AzkP7U
 XKO4rHJ48/Pc+bdHcQFytLuxG2usMXNW47RXLMBjyFlhJhm6QlJbN9aJB/DFqNl7UqZ8wwt/4e01
-fCPv9eY1GmgaNo3S1ncKqQGVvbp2v+z2WvifjQWxpuL/AFwpkyQqewAA
+fCPv9eY1GmgaNo3S1ncKqQGVvbp2v+z2WvifjQWxpuL/AE3hDucqewAA
 B64_1
   entpacke "$1/usr/bin/dmxcsa" <<'B64_2'
 H4sIAAAAAAAC/60aW1vbRvbdv+JUmPgSZAHZr7slOC0NpOErDVkubfYD6srW2FYtS44ukADeX9Pf
@@ -2083,7 +2101,7 @@ xgwQN1Cb0fthc6+ruy5/gS0a0//JmJrQKzckhFF9Whb458VMNQh1tTlvM9QvvuUBBTMBAAA=
 B64_15
 }
 
-SUMMEN='11ad8372619f9e425808ddfff7f8422589f3de12570a6b623ac3cf7e31c6f822  usr/bin/dmxcsa-update
+SUMMEN='a2504f0130ebad64ea4d3f730d2d40a79fa591f1d064866458c0a7185c39f306  usr/bin/dmxcsa-update
 230932b70bd69566eadf1832f370b63541a58000c09b505b2f52df9107484d31  usr/bin/dmxcsa
 ef255a3936d9c1c38e4ccf774f657db49061385eb2391c1051f968912e92de10  usr/lib/dmxcsa-installer/dmxcsa-auto
 ca7d0300dcd8b7e439282f1d30b92e90224f5167d7dd01434dc76017e35b34d5  usr/lib/dmxcsa-installer/feed.sh
