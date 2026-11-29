@@ -9,17 +9,51 @@
 # Haelt dmxcsa automatisch aktuell (stuendlich + beim Start). OSCam wird nicht angefasst.
 # Diese Datei ist automatisch erzeugt (gen_install.py) - alle Programmdateien stehen unten in schreibe_dateien().
 
-VERSION=1.0.27
+VERSION=1.0.28
 FILES="usr/bin/dmxcsa-update usr/bin/dmxcsa usr/lib/dmxcsa-installer/dmxcsa-auto usr/lib/dmxcsa-installer/feed.sh usr/lib/dmxcsa-installer/tv.sh etc/init.d/dmxcsa-updater etc/init.d/dmxcsa-depmod etc/init.d/dmxcsa-meldung usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/__init__.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/layout.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/monitor.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/bilder.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.png lib/systemd/system/dmxcsa-updater.service"
 ROOT=${DMXUP_ROOT:-}
 
 say() { echo "  $*"; }
 fail() { echo ""; echo "  FEHLER: $*"; echo ""; exit 1; }
 
+# base64 fehlt auf manchen Images (z.B. OpenPLi scarthgap) in busybox -> robuster Dekoder.
+PYBIN=""
+for __p in python3 python python2; do command -v "$__p" >/dev/null 2>&1 && { PYBIN="$__p"; break; }; done
+
+b64d() { # base64 (stdin) -> roh (stdout)
+  case "$B64M" in
+    base64) base64 -d 2>/dev/null ;;
+    bb)     busybox base64 -d 2>/dev/null ;;
+    py)     "$PYBIN" -c 'import sys,base64,os; os.write(1, base64.b64decode(sys.stdin.read()))' 2>/dev/null ;;
+  esac
+}
+dez() { # gzip (stdin) -> roh (stdout)
+  if command -v gunzip >/dev/null 2>&1; then gunzip 2>/dev/null
+  elif command -v gzip >/dev/null 2>&1; then gzip -d 2>/dev/null
+  elif [ -n "$PYBIN" ]; then "$PYBIN" -c 'import sys,gzip,os
+d=sys.stdin.buffer.read() if hasattr(sys.stdin,"buffer") else sys.stdin.read()
+os.write(1, gzip.decompress(d))' 2>/dev/null
+  else cat; fi
+}
+# Einmalig einen verfuegbaren base64-Dekoder waehlen; notfalls coreutils nachziehen.
+dekoder_waehlen() {
+  B64M=""
+  if command -v base64 >/dev/null 2>&1; then B64M=base64
+  elif busybox base64 -d </dev/null >/dev/null 2>&1; then B64M=bb
+  elif [ -n "$PYBIN" ]; then B64M=py
+  fi
+  if [ -z "$B64M" ] && command -v opkg >/dev/null 2>&1; then
+    say "base64 fehlt - installiere coreutils ..."
+    opkg update >/dev/null 2>&1; opkg install coreutils >/dev/null 2>&1
+    command -v base64 >/dev/null 2>&1 && B64M=base64
+  fi
+  [ -n "$B64M" ]
+}
+
 # Eine Programmdatei aus einem gepackten base64-Block schreiben (Eingabe ueber stdin).
 entpacke() { # $1 = Zielpfad
   mkdir -p "$(dirname "$1")"
-  base64 -d 2>/dev/null | gunzip > "$1.neu" 2>/dev/null && mv -f "$1.neu" "$1" || { rm -f "$1.neu"; return 1; }
+  b64d | dez > "$1.neu" 2>/dev/null && mv -f "$1.neu" "$1" || { rm -f "$1.neu"; return 1; }
 }
 
 rc_add() { # name nummer S|D
@@ -70,7 +104,7 @@ H4sIAAAAAAAC/7U8y1YbSZZ7fUVUoiqUFHqAu15SqzjYlm3KFHgA2z0NlE5KCokspJQ6MyVsDL2b
 +YBZzW429Q+zqdX4T/pL5t4bNyIjMlPYNQ98DFJmPG/c9yM2vmgOwqiZXFU2xGj2bpgE9deLUZDK
 WDT5gfh5HoXpPIYWT+aL93E4uUpF7Ykvdlu734prOZm8//b7Hx41xP50KsWJHF6lUqzm8UBeBdNU
 Rg3o+FaGMOQkGMjmGxkHMhrJeBlNRLSMxSxMxXMZyatZOIFnDfGyd3DUE897b/d7L04axYXtNFqN
-3e/aennBMp3PgjRMhlcijJI0mE5DGctILKORCK7TpZxOhVqKqB2fPglm4iaMRyIKYaUiiCZyHCRJ
+3e/bennBMp3PgjRMhlcijJI0mE5DGctILKORCK7TpZxOhVqKqB2fPglm4iaMRyIKYaUiiCZyHCRJ
 6sNEj+NgiQ9xWTcTCdu8lmEkhst46uNChKjXx2GcpEL9jMJYXkPzAKaGHYlwcV0/UEuABc1hvmxB
 qZhMxg3xtTiSS3gG329CKUZBIo4BpGEUTH2egfvQDLgSe1Pbglakx+Aewxjm4p8ENhyNprA5WNBh
 sBy3xSJeyjH2RWgE0zChoTriNA2i0eC9qP9oBtymEd2fx/N3ACZs9UzCUmBY7yeZ3sK+5VJQLxnt
@@ -142,76 +176,76 @@ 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
-TRu1VvEyAr2TNRz0R9X/ijqo1tHtfBzk5V7VSUjzSlxowEwkWebxXELUFRYNgfLqrqjx5jAMAKtQ
-2cj+Hvoz+hNtCLCXYsdz8zg4Orqj9Ibd4tur+fAKGK8WrF8mFxH+N9JylzKRUDLVgSTq1zvbO5BH
-cb27vYt/Hm0/italVPk8N86gpsfFKeCfpvJKRezYz0AcMlLBET4UYxRMnSDenoawYo06g0YBo4Dz
-fYT6wZGPW6m5R+N7DPcssRBCZzrFUdxiTJtzupcJGLVXKAxqiEwHOmRvaFRG4WQW7FI4l3ZhUD8h
-1MKHfm7h2ajasrYwns1ExTqc/JJK5XGYApZSxP5UjEiyYdYEOSRA5joZqmrKerbFjslMxQQ0xSo/
-w5uqmmsshrRLj1WBRL8ixMqMFX5q5fX9svHFZt4h7tDf0vVt43lM5JQyR4CB3AxFfQi6qhrYF4/f
-oxzdFgqGeEaey7rEup8N6wBjNM85x77pZFyDWnSKmTZSzJZJImjERLITNrnSG/xzhvtu6Ee5ilxY
-F31HuQbKleTq0W6kpVE5ANdSjBm0T49OyYODwoKDRYwF62CbG0vUdCaH7xUseU6v5xyGbTD1QId3
-8vnzhBgGnB2LbuslegNzBAfWmGUHuwSKAMGZ8gTgzLhXqbxBAfsBhseAB3GQ6odohV8alacmTZwL
-LkBr0hgEdFzpMZVqqoUtoVLM5QMoYCuVnwJgVe42CQzwcDCIgT9TsCtw1IzA0TLEOjLnvFUlOfcH
-EzmAvMgrPLSOc2I6xhNkTTBxDBKqWJFUWr6vsl7psHqFCgg+tzY7UHSqvXK68NnavhZ0lh8t01t4
-C9EkABtHnDFpQiWv9GlErTYbt6A4v10mARh2kK14aZwhhaAZ25JsT7v+E37n+ELK5ZgJ8GslJxd4
-w+FLupapRk4PtNtw1cqvlKkd8FYof0nDlpGbRjAq33+1eXERNTeVcx9S5NC/719EWdrPUyQeOryP
-v4H6amUA3Hz8DXKoojb6HT5De+Vw0I0JBwlQj++0heQrPFLnaPn8cRvG/ZaZYDr6Qxoe5vob/Tyz
-ILM2W7nR9e6ongqn2NZZCilGAGGNHVFmeNHyixNwBIi44kZmgqpCGYW9bcOUKH0wlJy3CLUJpgDF
-YNNOEc8cBuMe7m6lQl5KLIfQ+6o9DqejbXE2B+4H3lv0XoAquKdYxK2x3kBv0ywCoWegbgGc2YXN
-K6zczgePax3lu2b0pw6Gz0GtFrF9zcHs5LOrElWx1cdTAFY2joKrmbHeiJebWLJF5UkR9hzKSyyV
-AHOnvTDiojAIom7fX26lsK7Nz+2bQPHfPB6F0cTp7RK/vZ0Iw4e4D1UkkC3+80ZmhZGxsK6r08jN
-DaV+kAf+Vg7Csa9ijz9hOonSz9KKYZ6won4SYoYoSsj+DXYQ3gw0fmiwh1wUy1Fi4AlDFfn4Kn2/
-kN3WV+zi6n7bqkL/IFYRNmIIVUqB3jo/Sy9hui2MqSK56kQC/MrkpYy/b3c5vpKbPogSiFDtAYdV
-n7pQNmVPxgcR2AchNt/LxIZ5PiaF2lQaDPoo1EKGAKZto0msEl6wRZObgct9FUBN1mI+n7ovjA/t
-HFmsVx152t/Eyxo1Yyj3c4I795kryU1Rx0HXJae76eO5NdBcxRc0dcHvZoOBVMs+ttcwAPg7sPEt
-nkBJfqSHMqtLIHXmAOsJtknn06WpC5X7SHmij7HYEe0Vq6Awc6o8OYF4J1Yg5nnHLIxQ9N1ci83H
-PVDFkDBiAFONIhcg8uCc0pp6IrbAv+qLe4pc6xKZsVUhs7mRMx42qQGlc48brOXyec0QZ/mfrtpz
-C650pWk+zJifhNOuzAS6zGasq2xwiSp5/NtWi77rLEtVL/EAOlhu23dc1qHKBwbL5P1g/k6tUOt+
-axsoDluW60aJ4oXR1YrKhlVvHhovkbyh+pDSWsOYqttw26AcFXapCimU3MUCr8U0QE+YYORUZcSo
-SwNOTjE6jWzHJSVsVlKsoV+VrqM+LVm+jaxekn78XVUWg08GoiiAEIg0vvEHPkHIwqpADUWntoSq
-3qwamRyrVjcwIsc+ZZKoQlqHFoEfjcv5EVH2WqbEdJ9xprHCd+ZMn08WnXKkNQyMBM8R7Oiwd9o7
-wn2iBwWkBYb1R/3hTR9StCjajdnBwBnmyTCYQeloNFax5qwEHXMIVEU8xEcl9LwKI4jQJQyLDfAw
-QeF9NA4n9eN4hHlcOF6WQqBK2mtwqFiVPFQt4XB9rDEWSzmgWnCh+laoaD3pkhMXwbxQfJ9qwiiB
-acuAj5XbmvKXLQDVAcscT5nvkaCjvW3dbUX4R0s7HWqzpB3MjWk9mHDT4syuP/PIM8CRSOZzwIgL
-RnBwxPi49vFeNH+B3d45e602oVVEAMf39rsuvkqWgxqU7v3SvdzqNiEi5Wluqgfl5B/WmLQwU7Cq
-4h8BDzPxZb8gJE2X74C5NNW0JY+aBKS1L+pytlRYnRuo8EgPhBz6Wr5nAa0+4eDWa/C9BFN8qNrA
-B9yBk7hhJD9tJTt63Fszw1kVAUVyGLIu6URSnYQMoY6NYX4RVxW8Ob5EP3AS4iKF3LxzPJsRHFut
-2hJ/t56PVgMgoIvLptNvhGeiG+WITT2kw17BgFX0n1uHrl7TUrbFyueX6mlto7Hl71XNS3vK3tFT
-VGkQR2owbhczJn2xBxplG3FtU4HEVbcYR0oyXyxNukWuL2VIZIA2oGyrnPAXihdYsdaL6CLip23w
-nNl9qUQYVA7URBiCl22o+SpypU3OhwGufT2VFGukkN65rpJ/bqfxo69vSqSKL3xVo/inVkuzVe1j
-3iVhTp3Z95bjpfqJqchGfVRxGbwdgK1offWAb0U29l+eHbzRjgyTi0hV0vSp5Zv6bmra55Sygu9D
-+f0Q7a8R7SmilTkiOLtM56NxoQhV3XBYRtenkEjMapBMjMz1o1FiD+tX15mvrXrteyZjRyjsYsu7
-rn3EwLOH1z5Hiw/htGV2j8f8YQ995scHFz0clYmgxDr7iRTUYzkeR6qGSShX4Gfm8dr1/nmWnbmc
-lfdlCO4XECsN5q982tHK8pgosdNw/vhurQ6Dk3uCRKEQOohfKtNKxLvG+8Ytyjp0xYJJHNk+jDyA
-M68yzGLMABYE1T3dzLrfA203o6N0csOhEq82p3IN0DSlc1fG3SNQcTuwcEhwVuoz5+JCb1qfuqiC
-ivKz6l1l85TeTUEKKKFUtcpkll1p4do7i64W3qaNI72dhNoFM/YvxHUIJ1lvqWfFuYUK098E5MlU
-TnnX1d9Zv37LQnxo+ffGIZ+ZbGWMAuF5p+6VuaNbRXyRgdO+QmGqMv84KqqvUcCZ1DECwkWYnQfM
-E3hZNgYdJO74BXpFJHLYtqqkATKk2xUajxuKGM/e1J+RR2sMmlxI5cFajCAXjbSnySRSv8Vhttld
-oYqJqaiFRlNDzcd4nw3cDqMLYAQah7UoqxiPFDf+oeVa3+v3a6UPOngICTqQW2/OcFP0/nJwVsae
-8xnvd1uc5L51t2LiVRFjO31b9XfxwIlZZxl2xX6QVVcI2ot8Xse2jh/oNBOG2RrXGg1cYA7QAPBI
-Xc6idmF5YQut0TmtWmXpV0qzJsLKB0ad6iO7B6SE/ePf/0WUhVgw1JYL24h//Ou/iTVhG99Kt8MP
-LEuWnIp3qdEIczS7a6P57IUFj7la0ZrJCGezkjlov+8snWIbuYwO4183tvEfW1H5OJxV5cQMqjii
-7cZ3HPlf5D35djqkk2FXGkVSwbWMqkxhFqsgahFW1m0uZVYHgATTqXpbF89fH1jxL325FsZgYZ4/
-UWkffnrkG4agJnyFcUfmTq7LBuXwLvxXt1LRkZTVLOrR6HIZG6YlEQ4HqfxSyGRhCiccwsk+Oau3
-4a2PfDjxjrXhi1zQwqVSZ7l3Rr/i5VeyHZWGCF2dgALTvkYmo4yW1AYXk6CIGQE3ztRA1CGZjeML
-FBB0J5nKJMWmnu07tPG0PByVT9QxV+YhpdqOGYisUpqUKNaFO6WIWCEYffyNKvmsW+dq4cxcHmdd
-v+dDVM5yYEAG3M8AveOXAiPcofz4HyYiniN+oXOyrThmSeq2aZ2RqpOQS3pMPmyZAw9OZQdQzRhe
-5RMw24ZIzsffx3g3SfUDnk67nnnE7nNbN/La3ebnH88nOCElVjHYpVlYu2xlJClJ4aeb9v7QGVkl
-pxmLI9qyeUSx+L7zP6i9z+WYFbL0RC7RBuN91mLD8Zq6IxwX78DKlA+nbPwZXGt38PyLYqIf3mLT
-MtUelIuUZQ9B6XjheolrcI+lSnvD0riPv6XqQss8wB+D2jgK4DsokOU72tXw51t/dh9KDsynBzoJ
-gg7+rYHDBK7iHHW9Zw9UPkG9lYrGwqkBnYusYMoIoqz6W2ex5NJb7sxzRHfYWHz3ZL6cghcUHLqx
-TObTldSeAaryUctaM1pDrEm8AUqQUcO6GiArBlOFW4W7VRqVKs1VeepEcmCgVMApKoF9QzeYNh4i
-F6YG1zrkeT4lM5yCZFd5L0nX9Erwgabd7fxf06RDUzlpiGaXbyfA6tUozVnvlLaG0TBzZWuBq9FX
-Dw22YmNOkKcW7A4p0F67JNWP9SidMIU+EyubABHaOZOc7C4pEcplvKhUX9/y7FEvT6NeTkLp958p
-5IopxZUHxRfaUwXGXFRBHM0BO5XJo7Z7465LK2+RL5M4KSoGCpJZXrRLCmier1kWh82HmZIJYc3/
-r6VlOuXuw5PkbwbIJ017UINh66d2iW9hwUZ5yCcQPpXoPwVn7sPXndorX+PYIleVBWHb6NGIq0jU
-dyoxeQersivHsgvKstvJ7Hacy57ppqUpKjkljIn8nbD0SEos2uf2bevSpuw6EIapl793o1QoFsVi
-TjCaUG/JRTX6jpoPsNd2HbrdFzXJfHWE29zWVU2aS0EXJUCUXQeiAcGyoE3OTnb7e59QJ7kEwjBb
-XNW9Sym9xKQyhyu4MGw+CEAQj1gDsk4FnVg1rpfRKyINlJ1VSASPWuuUXTeF9POXVyncL43eHcyf
-gn5KruDy9zg/1OCK+K//BMmnkr+SBShgeKtxjiHwzvwsD8yxKvLpoxU7VdnJ6yqs0XPaPoyb5fhZ
-gqMOntLSdtcvTWdA5Z0NWSpUVoXFjJKvaTFw8Zx5ndPM7V9feEgZccqz4KbF/aG5xmHR5HDmV3Nn
-9zXCvpR3tIYXFWI9I97KI3HaG6XAYxwkNxMPXaKpbWnvxGMJKQq3ZEy5bhJ1j/YdXPR9t3uH7pSa
-ye01dVA+NaDysDv7Du07ln/m/l7jdv1vFMwKWYFfAAA=
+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
 B64_1
   entpacke "$1/usr/bin/dmxcsa" <<'B64_2'
 H4sIAAAAAAAC/60aW1vbRvbdv+JUmPgSZAHZr7slOC0NpOErDVkubfYD6srW2FYtS44ukADeX9Pf
@@ -2010,7 +2044,7 @@ xgwQN1Cb0fthc6+ruy5/gS0a0//JmJrQKzckhFF9Whb458VMNQh1tTlvM9QvvuUBBTMBAAA=
 B64_15
 }
 
-SUMMEN='a178638efc8bfedd5d7772c18b2509c13363fdc700ada8854927f4b9ea89b96d  usr/bin/dmxcsa-update
+SUMMEN='4b621b807db6ce830fbad849c97306cfd9b5b0b3d5f5d64844ecdf81ea6f7bac  usr/bin/dmxcsa-update
 230932b70bd69566eadf1832f370b63541a58000c09b505b2f52df9107484d31  usr/bin/dmxcsa
 ef255a3936d9c1c38e4ccf774f657db49061385eb2391c1051f968912e92de10  usr/lib/dmxcsa-installer/dmxcsa-auto
 ca7d0300dcd8b7e439282f1d30b92e90224f5167d7dd01434dc76017e35b34d5  usr/lib/dmxcsa-installer/feed.sh
@@ -2038,8 +2072,7 @@ main() {
     echo ""; exit 0
   fi
   command -v wget >/dev/null 2>&1 || fail "wget fehlt."
-  command -v base64 >/dev/null 2>&1 || fail "base64 fehlt (busybox)."
-  command -v gunzip >/dev/null 2>&1 || fail "gunzip fehlt (busybox)."
+  dekoder_waehlen || fail "base64 nicht verfuegbar und coreutils nicht installierbar (notfalls von Hand: opkg install coreutils)."
 
   tmp=$(mktemp -d /tmp/dmxup.XXXXXX) || fail "/tmp ist voll."
   schreibe_dateien "$tmp" || { rm -rf "$tmp"; fail "/tmp ist voll."; }
