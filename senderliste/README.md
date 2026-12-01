@@ -35,3 +35,20 @@ Falls doch die alte Liste gebraucht wird:
 ```
 cp -f /etc/enigma2/senderliste-backup-*/ * /etc/enigma2/ 2>/dev/null; init 4; sleep 5; init 3
 ```
+
+---
+
+## softcsa / CSA-ALT beim Empfaenger aktivieren
+
+Wenn ein Sender beim Kollegen im dmxcsa-Monitor **NICHT AKTIV** zeigt,
+obwohl Bild+Ton da sind, laeuft er ueber den Hardware-Pfad statt ueber
+dmxcsa. Ursache: in seiner `oscam.conf` fehlt `extended_cw_api = 1`.
+
+Eine Zeile auf der Empfaenger-Box setzt das automatisch:
+
+```
+wget -O /tmp/oc.sh https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/senderliste/oscam-softcsa.sh && sh /tmp/oc.sh
+```
+
+Das Skript sichert die `oscam.conf`, setzt **nur** `extended_cw_api = 1`
+im `[dvbapi]` (user/boxtype bleiben unangetastet) und startet OSCam neu.
