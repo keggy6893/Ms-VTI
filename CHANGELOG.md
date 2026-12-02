@@ -1,5 +1,10 @@
 # Changelog – dmxcsa Monitor + Updater
 
+## 1.0.66 (2. Dezember 2026)
+
+- Hinweis-Meldungen aufgeräumt: keine technischen Befehle mehr in den Texten, die der Nutzer sieht. Verbindungsprobleme werden automatisch erneut versucht.
+- Kleinere Feinschliffe. Am dmxcsa-Modul und an OSCam ändert sich nichts.
+
 ## 1.0.65 (2. Dezember 2026)
 
 Gilt für alle Boxen (OpenATV, VTi, OpenPLi, Egami, Dreambox … / Python 2 und 3).
