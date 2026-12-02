@@ -1,0 +1,33 @@
+# Changelog – dmxcsa Monitor + Updater
+
+## 1.0.65 (2. Dezember 2026)
+
+Gilt für alle Boxen (OpenATV, VTi, OpenPLi, Egami, Dreambox … / Python 2 und 3).
+
+### Update-Fenster
+- Das Fenster „Plugin-Update verfügbar" erscheint jetzt direkt am laufenden TV – ohne dass man vorher den Monitor öffnen muss.
+- Es schließt nach 15 Sekunden von allein (zählt als „später") und fragt höchstens 3× (alle 30 Minuten), dann ist Ruhe.
+
+### Auto-Update-Schalter (grünes Menü)
+- Neuer Schalter **„Auto-Update: AN/AUS"**.
+- **AN** (Standard): Updates laufen lautlos im Hintergrund, danach nur ein kurzer Hinweis „bitte bei Gelegenheit neu starten".
+- **AUS**: das Plugin fragt per Ja/Nein-Fenster.
+
+### Update-Prüfung deutlich robuster
+- Prüfung und Download nutzen jetzt vier Spiegel (raw.githubusercontent, jsDelivr, statically.io, githack) und die Reihenfolge **curl → wget → Python**.
+- Behebt „Update-Prüfung fehlgeschlagen / nicht möglich" auf Boxen mit wackeligem wget oder alten Zertifikaten (z. B. VTi).
+- Hinweistext korrigiert: bei Zertifikatsproblemen **„opkg install ca-certificates"**.
+
+### Monitor
+- **DATEN** zeigt zusätzlich den Zuwachs seit der letzten Aktualisierung (z. B. „+4,2 MB") – so sieht man sofort, ob dmxcsa arbeitet, auch wenn schon viele GB durch sind.
+- **Haken ✓** bei der laufenden Version jetzt als Grafik → zeigt auch auf älteren Images (z. B. VTi 15) mit altem Font.
+- **Statuszeile** klarer: „Auto-Update: an/aus" (Plugin-Selbstupdate) getrennt von „Modul festgehalten: …".
+- **Schriftgröße per Taste 2** umschaltbar: 100 % / 115 % / 130 % (bleibt gespeichert).
+
+### Behoben
+- Beim manuellen Update blieb die Box „wird aktualisiert – bitte nichts drücken" stehen. Jetzt schließt sie sich und meldet „Update durchgeführt – bitte neu starten".
+
+### Installation / Update
+```
+cd /tmp && rm -f i.sh && wget https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/i.sh && sh i.sh
+```
