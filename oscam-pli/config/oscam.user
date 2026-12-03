@@ -1,0 +1,8 @@
+# oscam.user generated automatically by Streamboard OSCam 2.26.12-12013
+# Read more: https://git.streamboard.info/common/oscam/blob/master/Distribution/doc/txt/oscam.user.txt
+
+[account]
+user                          = dvbapi
+au                            = 1
+group                         = 1,2,3,4,5
+
