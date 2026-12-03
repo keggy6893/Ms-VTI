@@ -4,7 +4,7 @@ Für **OpenPLi auf ARM-Boxen** (z. B. VU+ Duo 4K SE). Läuft auf der **bestehend
 
 **Installieren** (per SSH/Telnet):
 ```
-wget -T 15 -O /tmp/pli.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@STAND/oscam-pli/install.sh && sh /tmp/pli.sh
+wget -T 15 -O /tmp/pli.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@e55edb1/oscam-pli/install.sh && sh /tmp/pli.sh
 ```
 **Alles zurück wie vorher:**
 ```
