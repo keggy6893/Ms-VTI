@@ -1,5 +1,11 @@
 # Changelog – dmxcsa Monitor + Updater
 
+## 1.0.68 (3. Dezember 2026)
+
+- Monitor zeigt jetzt oben rechts neben der Box auch das **Image** an, z. B. „VU+ Duo 4K SE · OpenPLi scarthgap · Updater 1.0.68" oder „… · OpenATV 8.1 · …". So sieht man auf jedem Screenshot sofort, auf welchem Image er entstanden ist.
+- Getestet auf OpenPLi scarthgap (VU+ Duo 4K SE): dmxcsa, Updater und Monitor laufen dort ohne Anpassung.
+- Reine Anzeige-Erweiterung. Am dmxcsa-Modul und an OSCam ändert sich nichts.
+
 ## 1.0.67 (3. Dezember 2026)
 
 - Monitor-Anzeige korrigiert: Die Zeile „Modul festgehalten … aktiv nach Neustart" konnte in seltenen Fällen eine veraltete Version anzeigen, obwohl längst die neuere lief (z. B. „preview1", obwohl preview3 aktiv war). Der Monitor liest die Version jetzt direkt aus dem tatsächlich geladenen bzw. installierten Modul – keine Falschanzeige mehr, heilt sich bei bestehenden Boxen von selbst.
