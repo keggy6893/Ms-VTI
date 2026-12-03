@@ -1,5 +1,11 @@
 # Changelog – dmxcsa Monitor + Updater
 
+## 1.0.67 (3. Dezember 2026)
+
+- Monitor-Anzeige korrigiert: Die Zeile „Modul festgehalten … aktiv nach Neustart" konnte in seltenen Fällen eine veraltete Version anzeigen, obwohl längst die neuere lief (z. B. „preview1", obwohl preview3 aktiv war). Der Monitor liest die Version jetzt direkt aus dem tatsächlich geladenen bzw. installierten Modul – keine Falschanzeige mehr, heilt sich bei bestehenden Boxen von selbst.
+- Reine Anzeige-Korrektur. Am dmxcsa-Modul und an OSCam ändert sich nichts.
+- Danke an **nixmachen** für den Hinweis. 🙌
+
 ## 1.0.66 (2. Dezember 2026)
 
 - Hinweis-Meldungen aufgeräumt: keine technischen Befehle mehr in den Texten, die der Nutzer sieht. Verbindungsprobleme werden automatisch erneut versucht.
