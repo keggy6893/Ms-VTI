@@ -4,7 +4,7 @@ Für **VTI 15 und VTI 16 auf ARM-Boxen** (z. B. VU+ Duo 4K SE). Läuft auf der *
 
 **Installieren** (per SSH/Telnet):
 ```
-wget -O /tmp/vti.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@STAND/oscam-vti/install.sh && sh /tmp/vti.sh
+wget -O /tmp/vti.sh https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@eb98340/oscam-vti/install.sh && sh /tmp/vti.sh
 ```
 **Alles zurück wie vorher:**
 ```
