@@ -1,5 +1,11 @@
 # Changelog – dmxcsa Monitor + Updater
 
+## 1.0.69 (4. Dezember 2026)
+
+- Live-Daten statt toter Nullen: Die vier Fehler-Zähler-Felder sind durch echte, bewegte Werte ersetzt – **Datenrate** (Mbit/s), **Pakete/s**, **Daten gesamt** (+ Zuwachs), **Pakete gesamt**, dazu eine kompakte **Fehler**-Zeile. Alle Live-Werte kommen aus dem geladenen Modul und laufen auf jedem aktiven CSA-ALT-Sender zuverlässig (auch wenn der Byte-Zähler auf dem Hardware-Weg 0 bleibt). Die Fehler-Diagnose bleibt über das FEHLERFREI-Badge und die 60-Sekunden-Leiste erhalten.
+- Image-Anzeige verfeinert: VTi wird jetzt dreiteilig und korrekt angezeigt (z. B. `VTi 16.0.00`, aus der Versionsnummer dekodiert); opendreambox und weitere Images sauber erkannt.
+- „Modul festgehalten" erscheint nur noch, wenn der Pin wirklich zur geladenen bzw. installierten `.ko` passt – veraltete Festhalten-Labels verschwinden von selbst.
+
 ## 1.0.68 (3. Dezember 2026)
 
 - Monitor zeigt jetzt oben rechts neben der Box auch das **Image** an, z. B. „VU+ Duo 4K SE · OpenPLi scarthgap · Updater 1.0.68" oder „… · OpenATV 8.1 · …". So sieht man auf jedem Screenshot sofort, auf welchem Image er entstanden ist.
