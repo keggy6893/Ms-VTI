@@ -1,5 +1,11 @@
 # Changelog – dmxcsa Monitor + Updater
 
+## 1.0.74 (5. Dezember 2026)
+
+- **Prerelease-Versionen (z. B. 2.0-preview4) erscheinen jetzt im Versionsmenü.** Bisher wurde die Auswahlliste aus dem Atom-Feed geladen, der Prereleases nicht anzeigt – deshalb endete das Menü bei `2.0-preview3`, obwohl `2.0-preview4` längst mit allen Box-Paketen veröffentlicht war. Die Liste kommt nun aus der Releases-API (neueste zuerst, inklusive Previews) mit `/tags`-API und Atom-Feed als Rückfall. `preview4` ist damit wählbar und installierbar.
+- **Auto-Update bleibt bewusst auf echten Vollversionen** (`releases/latest`): Previews werden **nicht** automatisch verteilt, sondern nur, wer sie im Menü ausdrücklich auswählt, bekommt sie. Keine ungetesteten Previews auf allen Boxen.
+- **Hängende „wird aktualisiert"-Anzeige behoben:** Die Info-Box während des Plugin-Updates blieb bei manchen Boxen dauerhaft stehen. Sie hat jetzt ein Zeitlimit (5 Min) und wird nach dem Update zusätzlich aktiv geschlossen.
+
 ## 1.0.73 (5. Dezember 2026)
 
 - **OSCam-Modus-Erkennung:** Der Monitor erkennt jetzt, wenn ein anderer Entschlüsseler dmxcsa den Stream wegnimmt – entweder **enigma-SoftCSA** (libdvbcsa im enigma2-Prozess geladen) oder **OSCam-StreamRelay** (`stream_relay_enabled=1` in der aktiven oscam.conf, Pfad aus `/tmp/.oscam/oscam.version`). Steht dmxcsa dann nur „bereit", erscheint eine klare Warnung mit Lösungshinweis. Rein lesend.
