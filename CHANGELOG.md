@@ -1,5 +1,12 @@
 # Changelog – dmxcsa Monitor + Updater
 
+## 1.0.75 (5. Dezember 2026)
+
+- **preview4 wird korrekt angezeigt und als aktiv erkannt.** dmxcsa 2.0-preview4 bringt ein komplett neues `/proc/dmxcsa`-Format (Blöcke `state` / `since load` / `this service` / `slots`). Monitor **und** Updater haben jetzt einen eigenen preview4-Parser – rückwärtskompatibel zu preview3. Vorher zeigte der Monitor „dmxcsa ?/aus/0 %" und der Updater meldete „läuft nicht", obwohl preview4 einwandfrei entschlüsselte.
+- **Install gepinnter Versionen (z. B. preview4) netz-robust.** Der Download im Installer hatte keinen Wiederholversuch – ein kurzer Netz-/TLS-Hänger führte zum Abbruch mit irreführendem „HTTP 000". Jetzt mehrere Versuche mit kurzer Wartezeit (wget, dann curl als Fallback), echter HTTP-Status statt pauschal 000, und `set -e`-sicher.
+- **Versionsmenü wieder leichtgewichtig.** Die Auswahlliste kommt über die schlanke `/tags`-API (enthält Prereleases) statt der schweren Releases-Liste – kein schwerer API-Call mehr direkt vor dem Install.
+- Hinweis für DreamOS: preview4 liegt im Modul-Repo nur als `.ipk` vor (kein `.deb`); auf original DreamOS ist preview4 daher noch nicht installierbar – der Updater stellt in dem Fall sauber zurück.
+
 ## 1.0.74 (5. Dezember 2026)
 
 - **Prerelease-Versionen (z. B. 2.0-preview4) erscheinen jetzt im Versionsmenü.** Bisher wurde die Auswahlliste aus dem Atom-Feed geladen, der Prereleases nicht anzeigt – deshalb endete das Menü bei `2.0-preview3`, obwohl `2.0-preview4` längst mit allen Box-Paketen veröffentlicht war. Die Liste kommt nun aus der Releases-API (neueste zuerst, inklusive Previews) mit `/tags`-API und Atom-Feed als Rückfall. `preview4` ist damit wählbar und installierbar.
