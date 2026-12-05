@@ -1,5 +1,27 @@
 # Changelog – dmxcsa Monitor + Updater
 
+## 1.0.73 (5. Dezember 2026)
+
+- **OSCam-Modus-Erkennung:** Der Monitor erkennt jetzt, wenn ein anderer Entschlüsseler dmxcsa den Stream wegnimmt – entweder **enigma-SoftCSA** (libdvbcsa im enigma2-Prozess geladen) oder **OSCam-StreamRelay** (`stream_relay_enabled=1` in der aktiven oscam.conf, Pfad aus `/tmp/.oscam/oscam.version`). Steht dmxcsa dann nur „bereit", erscheint eine klare Warnung mit Lösungshinweis. Rein lesend.
+- **Ein-Klick-Umstellung auf dmxcsa** (`softcsa-on`): findet die aktive oscam.conf, legt ein Backup an, setzt `stream_relay_enabled=0` + `extended_cw_api=1` und startet OSCam neu. `softcsa-off` stellt aus dem Backup wieder her. Die Lib `libdvbcsa` wird **nicht** angetastet (OSCam braucht sie).
+
+## 1.0.72 (5. Dezember 2026)
+
+- **FEHLER zählt nur noch echte Störungen** (Schreibfehler + Überläufe). Der normale Schlüssel-/Zap-Nachlauf (`no_key`, `pes_bad`) ist kein Fehler mehr und steckt weiter in „% entschlüsselt" – auf gesunden Boxen steht FEHLER damit auf **0** statt verwirrender Hunderter.
+- **Fehlerzähler zurücksetzen** im grünen Menü (Nullpunkt; Anzeige startet wieder bei 0).
+- **Fehlerprotokoll** liegt jetzt auf festem Speicher (übersteht Neustart) und zeigt oben immer eine **Aufschlüsselung** – nie wieder leer/verwirrend.
+
+## 1.0.71 (5. Dezember 2026)
+
+- **Hinweise am TV / „Frauen-Modus":** neuer Schalter (grünes Menü). Bei „aus" keine unaufgeforderten Fenster beim Schauen, Updates laufen still, Neustart nur im Standby – Störungen werden weiter angezeigt.
+- **FEHLER-Feld** färbt nach dem aktuellen Zustand (grün „gesamt" statt orange, wenn gerade sauber).
+- NCam-`ecm.info`-Pfade ergänzt; ECM-Label zeigt NCam bzw. OSCam korrekt an.
+
+## 1.0.70 (4. Dezember 2026)
+
+- **Verzögerung bleibt erhalten:** Der gewählte Wert wird dauerhaft gemerkt und nach jedem Update/Neustart automatisch wieder aufs Modul geschrieben (ca. 120 s nach dem Boot, plus stündlicher Cron). Kein manuelles Neu-Einstellen mehr.
+- NCam-Erkennung fürs ECM-Label; leere Ketten-Kästchen werden aus `demux`/`dvr` abgeleitet, wenn die `ACTIVE`-Zeile fehlt.
+
 ## 1.0.69 (4. Dezember 2026)
 
 - Live-Daten statt toter Nullen: Die vier Fehler-Zähler-Felder sind durch echte, bewegte Werte ersetzt – **Datenrate** (Mbit/s), **Pakete/s**, **Daten gesamt** (+ Zuwachs), **Pakete gesamt**, dazu eine kompakte **Fehler**-Zeile. Alle Live-Werte kommen aus dem geladenen Modul und laufen auf jedem aktiven CSA-ALT-Sender zuverlässig (auch wenn der Byte-Zähler auf dem Hardware-Weg 0 bleibt). Die Fehler-Diagnose bleibt über das FEHLERFREI-Badge und die 60-Sekunden-Leiste erhalten.
