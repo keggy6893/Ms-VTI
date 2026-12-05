@@ -1,5 +1,9 @@
 # Changelog – dmxcsa Monitor + Updater
 
+## 1.0.77 (5. Dezember 2026)
+
+- **„AKTIV/NICHT AKTIV" auf preview2/3 zuverlässiger.** Wird ein Sender von der **Hardware** entschlüsselt (`algo=0 (hardware)`, 0 Pakete für dmxcsa), stand im Monitor fälschlich „AKTIV", weil nur auf „keys held" geprüft wurde – die Zeile steht aber auch bei Hardware-Entschlüsselung. Jetzt gilt dmxcsa nur als aktiv, wenn ein **CSA-ALT-Slot wirklich Pakete verarbeitet** (bzw. die `ACTIVE:`-Zeile gesetzt ist). Mit echten preview3-Dumps auf beiden Seiten geprüft; preview4 unverändert.
+
 ## 1.0.76 (5. Dezember 2026)
 
 - **Verzögerung bleibt nach Modul-Neustart erhalten.** Lud das dmxcsa-Modul über `autoload` neu (z. B. nach GUI-Neustart), wurde der gemerkte Delay nicht zurückgeschrieben und stand wieder auf dem Modul-Default (auf manchen Boxen „aus"). Jetzt wird der gespeicherte Wert beim Laden direkt als `modprobe`-Parameter mitgegeben **und** nach dem Laden erneut angewendet – der Delay überlebt jeden Modul-Reload.
