@@ -1,5 +1,11 @@
 # Changelog – dmxcsa Monitor + Updater
 
+## 1.0.76 (5. Dezember 2026)
+
+- **Verzögerung bleibt nach Modul-Neustart erhalten.** Lud das dmxcsa-Modul über `autoload` neu (z. B. nach GUI-Neustart), wurde der gemerkte Delay nicht zurückgeschrieben und stand wieder auf dem Modul-Default (auf manchen Boxen „aus"). Jetzt wird der gespeicherte Wert beim Laden direkt als `modprobe`-Parameter mitgegeben **und** nach dem Laden erneut angewendet – der Delay überlebt jeden Modul-Reload.
+- **Verzögerungs-Anzeige korrekt beschriftet.** Der Monitor zeigt jetzt sauber „Automatisch" / „Aus" / „X ms" (bei preview4 kam teils das englische „automatic" bzw. „off" durch, oder „automatisch" wurde als „aus" missverstanden). Rein die Anzeige – der Wert war immer korrekt.
+- **Falsche „dmxcsa läuft NICHT"-Meldung nach dem Neustart behoben.** Die Nach-Boot-Prüfung erkannte preview4 nicht (sie suchte nur das alte `enabled=1`, preview4 schreibt `state enabled`) und meldete deshalb auf preview4-Boxen „läuft NICHT", obwohl dmxcsa lief. Jetzt werden beide Formate erkannt.
+
 ## 1.0.75 (5. Dezember 2026)
 
 - **preview4 wird korrekt angezeigt und als aktiv erkannt.** dmxcsa 2.0-preview4 bringt ein komplett neues `/proc/dmxcsa`-Format (Blöcke `state` / `since load` / `this service` / `slots`). Monitor **und** Updater haben jetzt einen eigenen preview4-Parser – rückwärtskompatibel zu preview3. Vorher zeigte der Monitor „dmxcsa ?/aus/0 %" und der Updater meldete „läuft nicht", obwohl preview4 einwandfrei entschlüsselte.
