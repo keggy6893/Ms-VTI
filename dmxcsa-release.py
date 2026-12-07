@@ -2,17 +2,18 @@
 # -*- coding: utf-8 -*-
 # dmxcsa-release: Ein-Befehl-Veroeffentlichung (gehaertet, ohne Cache-Tanz).
 #
-# Holt die aktuelle install.sh NICHT mehr von RAW (5-Min-CDN-Cache), sondern
-# byte-genau ueber die GitHub-Contents-API (sofort, unverzoegert). Optional
-# prueft sie vorher die erwartete SHA-256 und bricht ab, statt die falsche
-# Datei zu signieren. Danach: signieren, selbst pruefen, sig + version.txt hoch.
+# Holt die install.sh von RAW mit Cache-Buster (?cb=<zeit>) - immer frisch, kein
+# 5-Min-Cache - mit Wiederhol-Schleife (die Box macht an api.github.com oft
+# SSL-Timeouts, RAW geht zuverlaessig). Prueft die erwartete SHA-256 und bricht
+# ab, statt die falsche Datei zu signieren. Danach: signieren, selbst pruefen,
+# sig + version.txt per API hoch (mit Upload-Wiederholung).
 #
 # Aufruf:
 #   python3 dmxcsa-release.py 1.0.84                 (holt + signiert + veroeffentlicht)
 #   python3 dmxcsa-release.py 1.0.84 8a0b2883        (signiert NUR, wenn sha256 so beginnt)
 #
 # Voraussetzungen auf der Box: python3, openssl, privater Schluessel + GitHub-Token.
-import sys, os, json, base64, subprocess, hashlib, urllib.request
+import sys, os, json, base64, subprocess, hashlib, urllib.request, time
 
 REPO = "keggy6893/Ms-VTI"
 DIR  = "dmxcsa-updater"
@@ -22,6 +23,7 @@ PUB  = KEYDIR + "/dmxcsa_pub.pem"
 TOKEN_FILE = KEYDIR + "/github-token.txt"
 
 API = "https://api.github.com/repos/%s/contents/%s" % (REPO, DIR)
+RAW = "https://raw.githubusercontent.com/%s/main/%s" % (REPO, DIR)
 
 def die(m):
     print("\n  FEHLER: %s\n" % m); sys.exit(1)
@@ -53,11 +55,21 @@ if not TOKEN:
 print("\n  dmxcsa-release  ->  Version %s" % VER)
 print("  ----------------------------------")
 
-# 1) aktuelle install.sh ueber die Contents-API holen (KEIN RAW/CDN -> kein Cache)
-try:
-    sh = http(API + "/install.sh?ref=main", raw=True)
-except Exception as e:
-    die("install.sh konnte nicht ueber die API geladen werden (%s). Erst install.sh hochladen!" % e)
+# 1) install.sh holen - von RAW mit Cache-Buster (die Box erreicht RAW zuverlaessig;
+#    api.github.com macht hier oft SSL-Handshake-Timeouts). ?cb=<zeit> -> immer frisch,
+#    kein 5-Min-Cache. Mit Wiederhol-Schleife gegen fluechtige Timeouts.
+sh = None
+for versuch in (1, 2, 3, 4, 5):
+    try:
+        url = RAW + "/install.sh?cb=%d" % int(time.time())
+        req = urllib.request.Request(url, headers={"User-Agent": "dmxcsa-release"})
+        sh = urllib.request.urlopen(req, timeout=40).read()
+        break
+    except Exception as e:
+        if versuch == 5:
+            die("install.sh konnte nicht geladen werden (%s). Internet/DNS der Box pruefen." % e)
+        print("  ... Laden Versuch %d fehlgeschlagen (%s), neuer Versuch" % (versuch, e))
+        time.sleep(2)
 have = hashlib.sha256(sh).hexdigest()
 open("/tmp/rel_install.sh", "wb").write(sh)
 print("  install.sh geladen (API): %d Bytes  sha256 %s..." % (len(sh), have[:12]))
