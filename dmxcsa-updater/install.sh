@@ -9,7 +9,7 @@
 # Haelt dmxcsa automatisch aktuell (stuendlich + beim Start). OSCam wird nicht angefasst.
 # Diese Datei ist automatisch erzeugt (gen_install.py) - alle Programmdateien stehen unten in schreibe_dateien().
 
-VERSION=1.0.99
+VERSION=1.0.100
 FILES="usr/bin/dmxcsa-update usr/bin/dmxcsa usr/lib/dmxcsa-installer/dmxcsa-auto usr/lib/dmxcsa-installer/feed.sh usr/lib/dmxcsa-installer/tv.sh etc/init.d/dmxcsa-updater etc/init.d/dmxcsa-depmod etc/init.d/dmxcsa-meldung usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/__init__.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/layout.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/monitor.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/bilder.py usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/plugin.png usr/lib/enigma2/python/Plugins/Extensions/DmxcsaUpdater/haken.png lib/systemd/system/dmxcsa-updater.service"
 ROOT=${DMXUP_ROOT:-}
 
