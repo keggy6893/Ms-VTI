@@ -35,7 +35,14 @@ if ! valid_ipv4 "$client"; then
     fi
 fi
 
-password=$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')
+password=$(dd if=/dev/urandom bs=1 count=12 2>/dev/null | od -v -b | awk '
+    {
+        for (i=2; i<=NF; i++) {
+            byte=$i
+            printf "%02x", substr(byte,1,1)*64 + substr(byte,2,1)*8 + substr(byte,3,1)
+        }
+    }
+')
 if [ "${#password}" -ne 24 ]; then
     printf '%s\n' 'Es konnte kein Passwort erzeugt werden.' >&2
     exit 1
