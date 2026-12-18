@@ -14,10 +14,25 @@ if grep -Eiq '^[[:space:]]*\[webif\]' "$config"; then
     exit 0
 fi
 
-client=${SSH_CONNECTION%% *}
-if ! printf '%s\n' "$client" | awk -F. 'NF == 4 { for (i=1; i<=4; i++) if ($i !~ /^[0-9]+$/ || length($i) > 3 || $i > 255) exit 1; valid=1 } END { if (!valid) exit 1 }'; then
-    printf '%s\n' 'Bitte das Skript per IPv4-SSH vom PC aus starten, der das WebIF öffnen soll.' >&2
-    exit 1
+valid_ipv4() {
+    printf '%s\n' "$1" | awk -F. '
+        NF == 4 && $1 != 0 && $1 != 127 && $1 < 224 {
+            for (i=1; i<=4; i++) {
+                if ($i !~ /^[0-9]+$/ || length($i) > 3 || $i > 255) exit 1
+            }
+            valid=1
+        }
+        END { if (!valid) exit 1 }
+    '
+}
+
+client=${1:-${SSH_CONNECTION%% *}}
+if ! valid_ipv4 "$client"; then
+    printf '%s' 'IPv4-Adresse des PCs eingeben, auf dem der Browser läuft: '
+    if ! IFS= read -r client || ! valid_ipv4 "$client"; then
+        printf '%s\n' 'Keine gültige IPv4-Adresse eingegeben. Die Konfiguration wurde beibehalten.' >&2
+        exit 1
+    fi
 fi
 
 password=$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')
