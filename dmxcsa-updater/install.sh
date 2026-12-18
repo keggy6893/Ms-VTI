@@ -4449,15 +4449,15 @@ main() {
   fi
   echo ""
   if [ "$GUI_NEU" = 1 ]; then
-    say "Neue Version installiert - sie wird beim naechsten Neustart der Oberflaeche aktiv."
-    say "(Standby/Reboot). Sofort aktivieren (optional):  init 4; sleep 5; init 3"
+    say "Neue Version installiert - aktiv nach einem Neustart der Oberflaeche oder der Box"
+    say "(Standby reicht nicht). Sofort aktivieren:  init 4 && sleep 3 && init 3"
   fi
   if [ "$plugin_vorhanden" = 0 ]; then
     say "Fertig. Die erste Pruefung laeuft, das Ergebnis kommt als Meldung am Fernseher."
   else
     say "Fertig. Plugin aktualisiert; fuer den neuen Monitor genuegt ein Neustart der Oberflaeche."
   fi
-  say "Danach prueft der Updater jede Stunde und bei jedem Start."
+  say "Danach prueft der Updater alle 30 Minuten (ohne cron: jede Stunde) und bei jedem Start."
   say "Status:      dmxcsa-update --status"
   say "Protokoll:   /etc/dmxcsa-updater/update.log"
   say "Monitor:     Menue Erweiterungen -> dmxcsa Monitor + Updater (auch blaue Taste)"
