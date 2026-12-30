@@ -1,8 +1,8 @@
 #!/bin/sh
 # EPGFlow installieren oder aktualisieren: OpenATV, OpenPLi und andere Images mit Python 3, VTi 15/16 mit Python 2.7
-VER=1.5.19
-SUM_PY3=429a4843f7f83fe99ee2025f8fc50686
-SUM_VTI=9ca7dd73dff9b0529ca6b1afaa8deac7
+VER=1.5.20
+SUM_PY3=6325c925533bdee8993eb6ed7600adfc
+SUM_VTI=a5d7920c7b3123ea1261387ba82d7234
 REPO=keggy6893/Ms-VTI
 R=${EPGFLOW_ROOT:-}
 T=$R/tmp/epgflow_install.ipk

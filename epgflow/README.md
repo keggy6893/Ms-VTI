@@ -1,4 +1,4 @@
-# EPGFlow – Programmführer automatisch laden (Testversion 1.5.19)
+# EPGFlow – Programmführer automatisch laden (Testversion 1.5.20)
 
 EPG für Satellit, Kabel, Antenne und IPTV, dazu die Senderlogos in 220x132. Installieren, starten, fertig.
 
@@ -6,7 +6,7 @@ EPG für Satellit, Kabel, Antenne und IPTV, dazu die Senderlogos in 220x132. Ins
 ```
 curl -s https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/epgflow/install.sh | sh
 ```
-**OpenATV:**
+**OpenATV und OpenPLi:**
 ```
 wget -qO- https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/epgflow/install.sh | sh
 ```

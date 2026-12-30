@@ -23,6 +23,12 @@ for f in $L; do
 done
 [ -f "$E/epgflow_laeuft" ] && echo "Hinweis: EPGFlow arbeitet gerade oder wurde dabei unterbrochen"
 
+echo "--- EPG-Speicherort ---"
+grep -E '^config\.(misc\.epgcache|epg\.saveepg)' "$E/settings" 2>/dev/null || echo "Standard des Images"
+ls -lh $R/epg.dat* $E/epg.dat* $R/media/*/epg.dat* $R/usr/share/epgflow/epg.dat 2>/dev/null | awk '{print $5, $6, $7, $8, $9}'
+awk '($2=="/" || $2 ~ /^\/media\/[^\/]*$/) && $3 !~ /nfs|cifs|smb|autofs/ {print $2}' /proc/mounts | sort -u | while read -r m; do df -h "$m" 2>/dev/null | awk 'END{if(NF>2) print $NF": "$(NF-2)" frei"}'; done
+sed -n 's/.*"save_error": "\(..*\)".*/EPGFlow meldet: \1/p' "$E/epgflow.json" 2>/dev/null
+
 echo "--- Senderlogos ---"
 for d in $R/picon $R/usr/share/enigma2/picon $R/usr/share/enigma2/*[pP]icon* $R/media/*/*[pP]icon* $R/data/*[pP]icon*; do
 	if [ -L "$d" ] && [ ! -d "$d" ]; then echo "$d zeigt auf ein fehlendes Laufwerk: $(readlink "$d")"; continue; fi
