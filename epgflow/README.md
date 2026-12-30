@@ -1,4 +1,4 @@
-# EPGFlow – Programmführer automatisch laden (Testversion 1.5.16)
+# EPGFlow – Programmführer automatisch laden (Testversion 1.5.18)
 
 EPG für Satellit, Kabel, Antenne und IPTV, dazu die Senderlogos in 220x132. Installieren, starten, fertig.
 
