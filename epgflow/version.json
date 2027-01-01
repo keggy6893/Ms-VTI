@@ -1,0 +1,16 @@
+{
+ "version": "1.5.28-rc9",
+ "text": [
+  "Programm steht bei mehr Sendern richtig",
+  "Senderlogos auch für IPTV",
+  "Update mit Taste 0"
+ ],
+ "py3": {
+  "size": 165662,
+  "sha256": "a60f80e3e1abc5a67163da51416afca7d5ff353a131dec22d8893d84343e0044"
+ },
+ "vti": {
+  "size": 169000,
+  "sha256": "ec680163757f76a6a97a363e5703dcb64c02d0d203f324123c0f172c5ac5e17e"
+ }
+}

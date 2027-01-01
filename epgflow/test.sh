@@ -1,8 +1,8 @@
 #!/bin/sh
 # EPGFlow installieren oder aktualisieren: OpenATV, OpenPLi und andere Images mit Python 3, VTi 15/16 mit Python 2.7
-VER=1.5.24
-SUM_PY3=dc3ec40d5ebfc04f6287cb8cb987c413
-SUM_VTI=c91bdb90147169e120b0855f307e4fd4
+VER=1.5.28-rc9
+SUM_PY3=0283cbd89f6ad0ccecfa000e0568b978
+SUM_VTI=72a2b9a88d7d2e8f29258e72df2bb726
 REPO=keggy6893/Ms-VTI
 R=${EPGFLOW_ROOT:-}
 T=$R/tmp/epgflow_install.ipk
@@ -60,7 +60,7 @@ done
 # Einstellungen sichern, falls es doch nicht passt
 K=$R/tmp/epgflow_sicherung; rm -rf "$K"; mkdir -p "$K"; chmod 700 "$K"
 for f in $R/etc/enigma2/epgflow*.json $R/etc/enigma2/epgflow_iptv.txt $R/etc/enigma2/epgflow_map*.xml; do [ -f "$f" ] && cp -p "$f" "$K/"; done
-opkg install --force-reinstall "$T" </dev/null || { rm -rf "$K"; ende "Installation fehlgeschlagen."; }
+opkg install --force-reinstall --force-downgrade "$T" </dev/null || { rm -rf "$K"; ende "Installation fehlgeschlagen."; }
 rm -f "$T"
 
 # kann das Python dieser Box alle Dateien lesen? Sonst gleich wieder entfernen, bevor die Oberflaeche neu startet
