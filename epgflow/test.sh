@@ -51,7 +51,7 @@ ALT=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "$P/core.py" 2>/dev/null)
 
 echo "EPGFlow $VER wird geladen ..."
 OK=
-for U in "https://raw.githubusercontent.com/$REPO/main/epgflow/$F" "https://cdn.jsdelivr.net/gh/$REPO@main/epgflow/$F"; do
+for U in "https://raw.githubusercontent.com/$REPO/main/epgflow/$F" "https://cdn.jsdelivr.net/gh/$REPO@50775e67e73b42d6becd9481bdf38164e7c4dba7/epgflow/$F"; do
 	hole "$U" || continue
 	if [ "$(md5sum < "$T" | cut -c1-32)" = "$SUM" ]; then OK=1; break; fi
 done
