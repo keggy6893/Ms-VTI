@@ -12,13 +12,13 @@ wget -qO- https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/epgflow/instal
 ```
 Derselbe Befehl holt später auch die neueste Version. Das Skript erkennt das Image selbst und startet die Oberfläche einmal neu.
 
-**Neue Testversion 1.5.28 RC16 (für Tester).** OpenATV und OpenPLi:
+**Neue Testversion 1.5.28 RC17 (für Tester).** OpenATV und OpenPLi:
 ```
 wget -qO- https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/epgflow/test.sh | sh
 ```
 VTi 15/16:
 ```
-curl -sL https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@0c0cdb8dfc572056795effb5f60f84453c5b7702/epgflow/test.sh | sh
+curl -sL https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@bc79b59f7f0ca2047f5001aa03239677739a200d/epgflow/test.sh | sh
 ```
 
 Die Programmdaten kommen von öffentlichen EPG-Anbietern, die Senderlogos vom Logo-Paket der OE-Alliance (https://github.com/oe-alliance/picons-feed). Beides ist nicht im Paket enthalten.
