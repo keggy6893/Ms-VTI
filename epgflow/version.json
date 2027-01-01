@@ -1,16 +1,16 @@
 {
- "version": "1.5.28-rc12",
+ "version": "1.5.28-rc16",
  "text": [
-  "Laden von Hand dauert höchstens 5 Minuten",
-  "Mehr Programm für IPTV, zum Beispiel Red Bull TV",
-  "EPG auf dem NAS wird richtig erkannt"
+  "IPTV: falsche Uhrzeiten vom Anbieter werden erkannt",
+  "EPG auf dem NAS: die Anzeige springt nicht mehr",
+  "Listen vom Bouquet Maker werden sofort angezeigt"
  ],
  "py3": {
-  "size": 170886,
-  "sha256": "66a8283912785ec75118e499ed45848059359b42ce54a5ae31ce51083dcc7f18"
+  "size": 174532,
+  "sha256": "ca6b537071bf122b522be164075d36888e73b75576f5232cbbd17588b1569e2c"
  },
  "vti": {
-  "size": 174834,
-  "sha256": "ab77b7379556ed3d858611ae446320e761a21a9115c15f91dc4a6dc5979ed9d5"
+  "size": 178306,
+  "sha256": "577eb810f4ceaa8948ea0820211dfce192f39946c6ec572451d3b5efeb5d28ec"
  }
 }

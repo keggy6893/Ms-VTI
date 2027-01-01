@@ -1,8 +1,8 @@
 #!/bin/sh
 # EPGFlow installieren oder aktualisieren: OpenATV, OpenPLi und andere Images mit Python 3, VTi 15/16 mit Python 2.7
-VER=1.5.28-rc12
-SUM_PY3=6e0c9bc483d940429b4357c36555c2c0
-SUM_VTI=5afbc03a76d9af42e3fe0468c535b446
+VER=1.5.28-rc16
+SUM_PY3=5fb7d66affb07e02ff5c89fc2f286b1d
+SUM_VTI=773c78875e739074189116b4ea998415
 REPO=keggy6893/Ms-VTI
 R=${EPGFLOW_ROOT:-}
 T=$R/tmp/epgflow_install.ipk
@@ -51,7 +51,7 @@ ALT=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "$P/core.py" 2>/dev/null)
 
 echo "EPGFlow $VER wird geladen ..."
 OK=
-for U in "https://raw.githubusercontent.com/$REPO/main/epgflow/$F" "https://cdn.jsdelivr.net/gh/$REPO@b93f35b11865816ca42a63a16572bb44b4d1d305/epgflow/$F"; do
+for U in "https://raw.githubusercontent.com/$REPO/main/epgflow/$F" "https://cdn.jsdelivr.net/gh/$REPO@cd2627d5bdcf555160f54d057abede947020a063/epgflow/$F"; do
 	hole "$U" || continue
 	if [ "$(md5sum < "$T" | cut -c1-32)" = "$SUM" ]; then OK=1; break; fi
 done
