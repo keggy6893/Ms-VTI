@@ -1,16 +1,16 @@
 {
- "version": "1.5.28-rc16",
+ "version": "1.5.28-rc17",
  "text": [
-  "IPTV: falsche Uhrzeiten vom Anbieter werden erkannt",
-  "EPG auf dem NAS: die Anzeige springt nicht mehr",
-  "Listen vom Bouquet Maker werden sofort angezeigt"
+  "IPTV: viel zu lange Sendungen vom Anbieter werden erkannt",
+  "Ein langsamer Server hält das Laden nicht mehr auf",
+  "Mehr Länder passen in die 5 Minuten"
  ],
  "py3": {
-  "size": 174532,
-  "sha256": "ca6b537071bf122b522be164075d36888e73b75576f5232cbbd17588b1569e2c"
+  "size": 175360,
+  "sha256": "cd96e53e40d22b8cfc6132269dc62eeec0997d8a35e399e66ec5e142e12c5735"
  },
  "vti": {
-  "size": 178306,
-  "sha256": "577eb810f4ceaa8948ea0820211dfce192f39946c6ec572451d3b5efeb5d28ec"
+  "size": 178984,
+  "sha256": "b3ec55df0c4d9d54eb7f1a4f894e6288e8b2168854f0d0079d30000d00deb2c3"
  }
 }
