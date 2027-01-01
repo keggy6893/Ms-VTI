@@ -18,7 +18,7 @@ wget -qO- https://raw.githubusercontent.com/keggy6893/Ms-VTI/main/epgflow/test.s
 ```
 VTi 15/16:
 ```
-curl -sL https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@main/epgflow/test.sh | sh
+curl -sL https://cdn.jsdelivr.net/gh/keggy6893/Ms-VTI@177d96a2c12f58756cc38ddbc47c49c8f904fb69/epgflow/test.sh | sh
 ```
 
 Die Programmdaten kommen von öffentlichen EPG-Anbietern, die Senderlogos vom Logo-Paket der OE-Alliance (https://github.com/oe-alliance/picons-feed). Beides ist nicht im Paket enthalten.
