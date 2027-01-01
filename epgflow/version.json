@@ -1,16 +1,16 @@
 {
- "version": "1.5.28-rc17",
+ "version": "1.5.28-rc23",
  "text": [
-  "IPTV: viel zu lange Sendungen vom Anbieter werden erkannt",
-  "Ein langsamer Server hält das Laden nicht mehr auf",
-  "Mehr Länder passen in die 5 Minuten"
+  "EPG und Sicherungskopie liegen dort, wo du es willst",
+  "Falsche Zeiten bei IPTV-Sendern wie SIC und TVI behoben",
+  "Lädt schonender, das Protokoll zeigt die Datenmenge"
  ],
  "py3": {
-  "size": 175360,
-  "sha256": "cd96e53e40d22b8cfc6132269dc62eeec0997d8a35e399e66ec5e142e12c5735"
+  "size": 181420,
+  "sha256": "d1f8e5799143e1065a6421566f8adde563369c903c9ce4ce9664792a24a297c6"
  },
  "vti": {
-  "size": 178984,
-  "sha256": "b3ec55df0c4d9d54eb7f1a4f894e6288e8b2168854f0d0079d30000d00deb2c3"
+  "size": 185258,
+  "sha256": "16c1fdcfc411f2cfe2e3be45ba5f700df6ab3466da90da9fb3faa2eb7448d05a"
  }
 }
