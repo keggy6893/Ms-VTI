@@ -1,16 +1,16 @@
 {
- "version": "1.5.28-rc9",
+ "version": "1.5.28-rc12",
  "text": [
-  "Programm steht bei mehr Sendern richtig",
-  "Senderlogos auch für IPTV",
-  "Update mit Taste 0"
+  "Laden von Hand dauert höchstens 5 Minuten",
+  "Mehr Programm für IPTV, zum Beispiel Red Bull TV",
+  "EPG auf dem NAS wird richtig erkannt"
  ],
  "py3": {
-  "size": 165662,
-  "sha256": "a60f80e3e1abc5a67163da51416afca7d5ff353a131dec22d8893d84343e0044"
+  "size": 170886,
+  "sha256": "66a8283912785ec75118e499ed45848059359b42ce54a5ae31ce51083dcc7f18"
  },
  "vti": {
-  "size": 169000,
-  "sha256": "ec680163757f76a6a97a363e5703dcb64c02d0d203f324123c0f172c5ac5e17e"
+  "size": 174834,
+  "sha256": "ab77b7379556ed3d858611ae446320e761a21a9115c15f91dc4a6dc5979ed9d5"
  }
 }
