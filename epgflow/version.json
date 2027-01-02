@@ -1,16 +1,16 @@
 {
- "version": "1.5.28-rc25",
+ "version": "1.5.28-rc27",
  "text": [
-  "Bessere Quellen für Spanien und Portugal",
-  "Deutsche Sender bekommen kein Programm aus anderen Ländern mehr",
-  "Viele Fehler behoben: NAS, voller Speicher, Aufwachen"
+  "EPG-Importer geht nicht mehr aus Versehen an",
+  "Meldung, wenn ihn etwas anderes einschaltet",
+  "Zeigt, wann der Importer noch von allein lädt"
  ],
  "py3": {
-  "size": 185352,
-  "sha256": "52969862bb9cc3555f2a7cadbe4ad6ee8e4c8cb2d333d87edffefb2592db4b8a"
+  "size": 186256,
+  "sha256": "20d4c9620e61b02f0c9eacd33229aeb346ba4c11bf4d4d74dd508826be825e61"
  },
  "vti": {
-  "size": 189526,
-  "sha256": "4c355bb5059f9ffead74c8ce9c6e1ca7ead7aec26b950cd4762c300193d58241"
+  "size": 190322,
+  "sha256": "094efe14dfc30729ebf81f367a786c89bb5d4eaafedad38f592e869b53d2bab5"
  }
 }
